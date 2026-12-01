@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Account, BillingItem, DailyRates } from '../types';
 import { fetchTagByBarcode, searchAccounts, calculateItem, submitVoucher } from '../services/api';
 import { Plus, Trash2, Search, CheckCircle, Scale, X, Sparkles, ArrowLeft } from 'lucide-react';
+import { notify } from '../utils/notify';
 
 interface PosBillingModalProps {
   voucherType: string;
@@ -133,10 +134,10 @@ export const PosBillingModal: React.FC<PosBillingModalProps> = ({
         setItems((prev) => [...prev, newItem]);
         setScanInput('');
       } else {
-        alert('Tag not found');
+        notify.warning('Tag not found');
       }
     } catch (err) {
-      alert('Error fetching tag');
+      notify.error(err, 'Error fetching tag');
     }
   };
 
@@ -216,15 +217,16 @@ export const PosBillingModal: React.FC<PosBillingModalProps> = ({
 
   const handleCheckout = async () => {
     if (!selectedParty) {
-      alert('Please select a customer or party first');
+      notify.warning('Please select a customer or party first');
       return;
     }
     if (items.length === 0) {
-      alert('Please add at least one item');
+      notify.warning('Please add at least one item');
       return;
     }
 
     setIsSubmitting(true);
+    const tid = notify.loading('Generating invoice...');
     try {
       const payload = {
         branch_id: 1,
@@ -264,6 +266,8 @@ export const PosBillingModal: React.FC<PosBillingModalProps> = ({
       };
 
       const res = await submitVoucher(payload);
+      notify.dismiss(tid);
+      notify.success(`Invoice #${res.voucher_no} (${res.series}) generated successfully!`);
       setSuccessMessage(
         `Invoice #${res.voucher_no} (${res.series}) generated successfully!`
       );
@@ -272,7 +276,8 @@ export const PosBillingModal: React.FC<PosBillingModalProps> = ({
         onClose();
       }, 1500);
     } catch (err: any) {
-      alert(`Error creating invoice: ${err.message}`);
+      notify.dismiss(tid);
+      notify.error(err, 'Error creating invoice');
     } finally {
       setIsSubmitting(false);
     }

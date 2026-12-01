@@ -15,7 +15,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({ 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 select-none">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white dark:bg-[#11151e] border border-slate-200 dark:border-white/[0.1] rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl animate-in fade-in-50 zoom-in-95 duration-150">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-white/[0.08]">
           <h3 className="font-bold text-sm flex items-center gap-2 text-slate-900 dark:text-white">
@@ -104,18 +104,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({ 
         </div>
 
         <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-white/[0.08]">
-          {onEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEdit(item.id);
-              }}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-100 dark:hover:bg-white/[0.05] text-xs font-semibold cursor-pointer"
-            >
-              Edit
-            </button>
-          )}
+
           <button
             type="button"
             onClick={onClose}

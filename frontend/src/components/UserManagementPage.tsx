@@ -1,3 +1,4 @@
+﻿import { notify, confirmDelete } from '../utils/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck,
@@ -234,7 +235,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
   // Open Confirm Status Modal
   const openConfirmStatus = (u: UserListItem, action: 'activate' | 'deactivate') => {
     if (u.id === currentUser?.id && action === 'deactivate') {
-      alert('Security Protection: You cannot deactivate your own administrative account.');
+      notify.warning('Security Protection: You cannot deactivate your own administrative account.');
       return;
     }
     setSelectedUser(u);
@@ -255,7 +256,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
       );
       loadUsers();
     } catch (err: any) {
-      alert(err.message || 'Failed to change status.');
+      notify.error(err, 'Failed to change status.');
     } finally {
       setActionLoading(false);
     }
@@ -272,11 +273,11 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     if (clean.length === 10) {
       return `+91 ${clean.slice(0, 5)} ${clean.slice(5)}`;
     }
-    return m || '—';
+    return m || 'â€”';
   };
 
   return (
-    <div className="flex-1 p-5 max-w-[1700px] mx-auto w-full space-y-4 overflow-y-auto select-none">
+    <div className="flex-1 p-5 max-w-[1700px] mx-auto w-full space-y-4 overflow-y-auto">
       {/* Toast Notification */}
       {actionSuccess && (
         <div className="fixed top-20 right-8 z-50 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2 animate-bounce">
@@ -451,7 +452,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                           month: '2-digit',
                           year: 'numeric',
                         })
-                      : '—';
+                      : 'â€”';
 
                     return (
                       <tr
@@ -484,7 +485,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
 
                         {/* Email */}
                         <td className="p-3 text-slate-700 dark:text-slate-300 text-[11px]">
-                          {u.email || '�'}
+                          {u.email || '—'}
                         </td>
 
                         {/* Role */}
@@ -574,12 +575,12 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                             <button
                               onClick={async () => {
                                 if (isSelf) return;
-                                if (!window.confirm(`Delete user "${u.name}"? This cannot be undone.`)) return;
+                                if (!(await confirmDelete(`Delete user "${u.name}"? This cannot be undone.`, 'Delete User?'))) return;
                                 try {
                                   await deleteUserApi(u.id);
                                   loadUsers();
                                 } catch (err: any) {
-                                  alert(err.message || 'Failed to delete user.');
+                                  notify.error(err, 'Failed to delete user.');
                                 }
                               }}
                               disabled={isSelf}
@@ -628,7 +629,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         </div>
       </div>
 
-      {/* ── MODAL: Add New User ────────────────────────────────────────── */}
+      {/* â”€â”€ MODAL: Add New User â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="luxury-card w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0d1017]">
@@ -643,7 +644,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                 onClick={() => setShowAddModal(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >
-                ✕
+                âœ•
               </button>
             </div>
 
@@ -755,7 +756,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         </div>
       )}
 
-      {/* ── MODAL: Edit User ───────────────────────────────────────────── */}
+      {/* â”€â”€ MODAL: Edit User â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {showEditModal && selectedUser && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="luxury-card w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0d1017]">
@@ -770,7 +771,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                 onClick={() => setShowEditModal(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >
-                ✕
+                âœ•
               </button>
             </div>
 
@@ -881,7 +882,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         </div>
       )}
 
-      {/* ── MODAL: View User Profile ───────────────────────────────────── */}
+      {/* â”€â”€ MODAL: View User Profile â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {showViewModal && selectedUser && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="luxury-card w-full max-w-md rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0d1017]">
@@ -893,7 +894,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                 onClick={() => setShowViewModal(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
               >
-                ✕
+                âœ•
               </button>
             </div>
 
@@ -939,7 +940,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#141822] border border-slate-200 dark:border-white/[0.06]">
                   <span className="text-[10px] text-slate-500 block uppercase">Email</span>
                   <span className="text-slate-800 dark:text-slate-200 mt-0.5 block break-all">
-                    {selectedUser.email || '�'}
+                    {selectedUser.email || '—'}
                   </span>
                 </div>
 
@@ -948,7 +949,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                   <span className="font-mono text-slate-800 dark:text-slate-200 mt-0.5 block">
                     {selectedUser.created_at
                       ? new Date(selectedUser.created_at).toLocaleDateString('en-GB')
-                      : '—'}
+                      : 'â€”'}
                   </span>
                 </div>
               </div>
@@ -966,7 +967,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         </div>
       )}
 
-      {/* ── MODAL: Confirm Activate / Deactivate ───────────────────────── */}
+      {/* â”€â”€ MODAL: Confirm Activate / Deactivate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {showConfirmModal && selectedUser && targetAction && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="luxury-card w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0d1017] p-6 text-center space-y-4">

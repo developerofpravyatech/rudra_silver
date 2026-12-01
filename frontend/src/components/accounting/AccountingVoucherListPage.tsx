@@ -4,6 +4,7 @@ import { Plus, Search, RefreshCw, Trash2, Eye, FileText, ChevronLeft, ChevronRig
 import type { AccountingVoucher, AccountingVoucherType } from '../../types';
 import { fetchAccountingVouchers, deleteAccountingVoucher } from '../../services/api';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
 
 interface Props {
   onAdd: (type: AccountingVoucherType) => void;
@@ -12,6 +13,7 @@ interface Props {
 }
 
 const VOUCHER_TYPES: Array<{ type: AccountingVoucherType; label: string; color: string; bg: string }> = [
+  { type: 'PURCHASE', label: 'Purchase', color: 'text-indigo-700 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/20' },
   { type: 'RECEIPT', label: 'Receipt', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20' },
   { type: 'CONTRA', label: 'Contra', color: 'text-sky-700 dark:text-sky-400', bg: 'bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/20' },
   { type: 'JOURNAL', label: 'Journal', color: 'text-purple-700 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20' },
@@ -19,6 +21,7 @@ const VOUCHER_TYPES: Array<{ type: AccountingVoucherType; label: string; color: 
 ];
 
 const TYPE_BADGE: Record<string, string> = {
+  PURCHASE: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-400',
   RECEIPT: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400',
   PAYMENT: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-400',
   CONTRA: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-400',
@@ -26,6 +29,7 @@ const TYPE_BADGE: Record<string, string> = {
 };
 
 const VOUCHER_TITLES: Record<string, string> = {
+  PURCHASE: 'Purchase',
   RECEIPT: 'Receipt',
   CONTRA: 'Contra',
   JOURNAL: 'Journal',
@@ -82,12 +86,17 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
   }, [onAdd]);
 
   const handleDelete = async (id: number) => {
-    if (!confirm('Cancel this voucher? This will reverse all accounting entries.')) return;
+    const ok = await confirmDelete('Cancel this voucher? This will reverse all accounting entries.', 'Cancel Voucher?');
+    if (!ok) return;
+    const tid = notify.loading('Cancelling voucher...');
     try {
       await deleteAccountingVoucher(id);
+      notify.dismiss(tid);
+      notify.success('Voucher cancelled and accounting entries reversed.');
       load();
     } catch (e: any) {
-      alert(e.message || 'Failed to cancel voucher.');
+      notify.dismiss(tid);
+      notify.error(e, 'Failed to cancel voucher.');
     }
   };
 
@@ -170,39 +179,32 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               {
-                key: 'SALE',
-                title: 'Sale',
-                subtitle: 'Sale Register',
-                icon: ShoppingBag,
-                cardClass: 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400',
-                onOpen: () => navigate('/sale-register'),
-                onQuickAdd: () => navigate('/sale-register/add'),
-              },
-              {
                 key: 'PURCHASE',
                 title: 'Purchase',
-                subtitle: 'Purchase Register',
+                subtitle: 'Purchase Voucher',
                 icon: Receipt,
                 cardClass: 'bg-indigo-50/70 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/20 text-indigo-700 dark:text-indigo-400',
-                onOpen: () => navigate('/purchase-register'),
-                onQuickAdd: () => navigate('/purchase-register/add'),
+                onOpen: () => onAdd('PURCHASE'),
+                onQuickAdd: () => onAdd('PURCHASE'),
               },
-              {
-                key: 'SALE_RETURN',
-                title: 'Sale Return',
-                subtitle: 'Customer Returns',
-                icon: RotateCcw,
-                cardClass: 'bg-orange-50/70 dark:bg-orange-500/10 border-orange-200 dark:border-orange-500/20 text-orange-700 dark:text-orange-400',
-                onOpen: () => navigate('/returns?tab=sale'),
-              },
-              {
-                key: 'PURCHASE_RETURN',
-                title: 'Purchase Return',
-                subtitle: 'Supplier Returns',
-                icon: RotateCcw,
-                cardClass: 'bg-teal-50/70 dark:bg-teal-500/10 border-teal-200 dark:border-teal-500/20 text-teal-700 dark:text-teal-400',
-                onOpen: () => navigate('/returns?tab=purchase'),
-              },
+
+              /* {
+                 key: 'SALE_RETURN',
+                 title: 'Sale Return',
+                 subtitle: 'Customer Returns',
+                 icon: RotateCcw,
+                 cardClass: 'bg-orange-50/70 dark:bg-orange-500/10 border-orange-200 dark:border-orange-500/20 text-orange-700 dark:text-orange-400',
+                 onOpen: () => navigate('/returns?tab=sale'),
+               },
+               {
+                 key: 'PURCHASE_RETURN',
+                 title: 'Purchase Return',
+                 subtitle: 'Supplier Returns',
+                 icon: RotateCcw,
+                 cardClass: 'bg-teal-50/70 dark:bg-teal-500/10 border-teal-200 dark:border-teal-500/20 text-teal-700 dark:text-teal-400',
+                 onOpen: () => navigate('/returns?tab=purchase'),
+               },*/
+
               {
                 key: 'RECEIPT',
                 title: 'Receipt',

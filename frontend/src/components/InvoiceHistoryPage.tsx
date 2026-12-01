@@ -17,8 +17,9 @@ import {
 } from 'lucide-react';
 
 import {
+  fetchInvoiceHistoryPaginated,
   fetchInvoiceDetail,
-  fetchInvoicesPaginated,
+  // fetchInvoicesPaginated,  // deprecated Ã¢â‚¬â€ now using invoice_master/invoice_items
   deleteInvoice,
 } from '../services/api';
 
@@ -28,6 +29,7 @@ import {
 } from '../utils/reportPdf';
 
 import { InvoiceDetailModal } from './InvoiceDetailModal';
+import { notify, confirmDelete } from '../utils/notify';
 
 interface InvoiceHistoryPageProps {
   onBackToDashboard: () => void;
@@ -45,6 +47,8 @@ interface InvoiceListItem {
   discount_amount: number;
   tax_amount: number;
   net_amount: number;
+  paid_amount: number;
+  outstanding_amount: number;
   payment_mode: string;
   payment_status: string;
   items_count: number;
@@ -60,7 +64,7 @@ interface InvoiceHistoryPageState {
   totalRecords: number;
   pageSize: number;
   searchQuery: string;
-  voucherTypeFilter: 'ALL' | 'SALE' | 'PURCHASE';
+  voucherTypeFilter: 'SALE' | 'PURCHASE';
   paymentStatusFilter: 'ALL' | 'PAID' | 'PARTIAL' | 'UNPAID';
   dateFrom: string;
   dateTo: string;
@@ -77,7 +81,7 @@ const toText = (value: unknown): string => {
 };
 
 const formatCurrency = (value: number): string => {
-  return `₹${value.toLocaleString('en-IN', {
+  return `â‚¹${value.toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -120,6 +124,12 @@ const normalizeInvoice = (item: any): InvoiceListItem | null => {
     net_amount: toNumber(
       item.net_amount ?? item.grand_total ?? item.total_amount
     ),
+    paid_amount: toNumber(
+      item.paid_amount
+    ),
+    outstanding_amount: toNumber(
+      item.outstanding_amount
+    ),
     payment_mode: toText(
       item.payment_mode ?? item.payment_method
     ) || '-',
@@ -145,7 +155,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
     totalRecords: 0,
     pageSize: 50,
     searchQuery: '',
-    voucherTypeFilter: 'ALL',
+    voucherTypeFilter: 'SALE',
     paymentStatusFilter: 'ALL',
     dateFrom: '',
     dateTo: '',
@@ -180,18 +190,23 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
     }));
 
     try {
+      const safePage = Number.isFinite(Number(page)) && Number(page) > 0
+        ? Math.floor(Number(page))
+        : 1;
+      const safeLimit = Number.isFinite(Number(pageSize)) && Number(pageSize) > 0
+        ? Math.floor(Number(pageSize))
+        : 50;
+
       const params: Record<string, any> = {
-        page,
-        limit: pageSize,
+        page: safePage,
+        limit: safeLimit,
       };
 
       if (searchQuery.trim()) {
         params.search = searchQuery.trim();
       }
 
-      if (voucherTypeFilter !== 'ALL') {
-        params.voucher_type = voucherTypeFilter;
-      }
+      params.invoice_type = voucherTypeFilter;
 
       if (paymentStatusFilter !== 'ALL') {
         params.payment_status = paymentStatusFilter;
@@ -205,7 +220,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
         params.to_date = dateTo;
       }
 
-      const response = await fetchInvoicesPaginated(params);
+      const response = await fetchInvoiceHistoryPaginated(params);
 
       const records = Array.isArray(response?.items)
         ? response.items
@@ -272,14 +287,9 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
     }));
   };
 
-  const handleVoucherTypeChange = (
-    e: React.ChangeEvent<HTMLSelectElement>
-  ) => {
-    setState((prev) => ({
-      ...prev,
-      voucherTypeFilter: e.target.value as 'ALL' | 'SALE' | 'PURCHASE',
-      page: 1,
-    }));
+  const handleVoucherTypeChange = (type: 'SALE' | 'PURCHASE') => {
+    if (type === voucherTypeFilter) return;
+    setState((prev) => ({ ...prev, voucherTypeFilter: type, page: 1 }));
   };
 
   const handlePaymentStatusChange = (
@@ -353,11 +363,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
       }, 3500);
     } catch (err: any) {
       console.error('Invoice print error:', err);
-      alert(
-        err?.response?.data?.message ||
-        err?.message ||
-        'Failed to load invoice for printing.'
-      );
+      notify.error(err, 'Failed to load invoice for printing.');
     } finally {
       setActionLoadingId(null);
     }
@@ -378,11 +384,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
       downloadInvoicePdf(invoiceData);
     } catch (err: any) {
       console.error('Invoice PDF error:', err);
-      alert(
-        err?.response?.data?.message ||
-        err?.message ||
-        'Failed to download invoice PDF.'
-      );
+      notify.error(err, 'Failed to download invoice PDF.');
     } finally {
       setActionLoadingId(null);
     }
@@ -403,11 +405,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
       setSelectedInvoice(invoiceData);
     } catch (err: any) {
       console.error('Invoice view error:', err);
-      alert(
-        err?.response?.data?.message ||
-        err?.message ||
-        'Failed to load invoice details.'
-      );
+      notify.error(err, 'Failed to load invoice details.');
     } finally {
       setActionLoadingId(null);
     }
@@ -417,7 +415,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
   const handleDelete = async (invoice: InvoiceListItem) => {
     if (actionLoadingId !== null) return;
 
-    const confirmed = window.confirm(
+    const confirmed = await confirmDelete(
       `Are you sure you want to delete invoice ${invoice.voucher_no}?`
     );
 
@@ -440,7 +438,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
         await loadInvoices();
       }
 
-      alert('Invoice deleted successfully.');
+      notify.success('Invoice deleted successfully.');
     } catch (err: any) {
       console.error('Invoice delete error:', err);
 
@@ -450,7 +448,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
         err?.message ||
         'Failed to delete invoice. Please try again.';
 
-      alert(errorMessage);
+      notify.error(err, 'Failed to delete invoice. Please try again.');
     } finally {
       setActionLoadingId(null);
     }
@@ -516,10 +514,10 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
 
             <div>
               <h3 className="font-display font-bold text-sm tracking-wide text-slate-900 dark:text-white">
-                Invoice History & Sales Register
+                {voucherTypeFilter === 'SALE' ? 'Sale Invoice History' : 'Purchase Invoice History'}
               </h3>
               <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                Search, Review, Audit and Reprint GST Tax Invoices
+                Separate Sale and Purchase invoice registers with search, filters and reprint
               </p>
             </div>
           </div>
@@ -550,7 +548,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
           <div className="relative flex-1 min-w-[220px]">
             <input
               type="text"
-              placeholder="Search invoice #, customer or mobile..."
+              placeholder={voucherTypeFilter === 'SALE' ? 'Search sale invoice #, customer or mobile...' : 'Search purchase invoice #, supplier or mobile...'}
               value={searchQuery}
               onChange={handleSearchChange}
               className="w-full px-3 py-2 pl-9 bg-white dark:bg-[#0b0e14] border border-slate-300 dark:border-white/[0.1] rounded-lg text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
@@ -558,18 +556,20 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           </div>
 
-          {/* Voucher Type */}
-          <div className="relative">
-            <select
-              value={voucherTypeFilter}
-              onChange={handleVoucherTypeChange}
-              className="appearance-none pl-3 pr-8 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
-            >
-              <option value="ALL">All Types</option>
-              <option value="SALE">Sale</option>
-              <option value="PURCHASE">Purchase</option>
-            </select>
-            <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          {/* Separate Sale / Purchase invoice tabs */}
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#0b0e14] p-1">
+            <button
+              type="button"
+              onClick={() => handleVoucherTypeChange('SALE')}
+              aria-pressed={voucherTypeFilter === 'SALE'}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${voucherTypeFilter === 'SALE' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.06]'}`}
+            >Sale Invoices</button>
+            <button
+              type="button"
+              onClick={() => handleVoucherTypeChange('PURCHASE')}
+              aria-pressed={voucherTypeFilter === 'PURCHASE'}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${voucherTypeFilter === 'PURCHASE' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.06]'}`}
+            >Purchase Invoices</button>
           </div>
 
           {/* Payment Status */}
@@ -626,7 +626,6 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
               >
                 <option value={50}>50</option>
                 <option value={100}>100</option>
-                <option value={200}>200</option>
               </select>
               <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             </div>
@@ -656,13 +655,14 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
           <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
             <thead>
               <tr className="bg-slate-100 dark:bg-[#0b0e14] text-slate-700 dark:text-slate-400 font-semibold text-[11px] uppercase border-b border-slate-200 dark:border-white/[0.08]">
-                <th className="p-3">Customer Name</th>
+                <th className="p-3">Invoice No</th>
+                <th className="p-3">{voucherTypeFilter === 'SALE' ? 'Customer Name' : 'Supplier Name'}</th>
                 <th className="p-3">Date</th>
                 <th className="p-3 text-center">Type</th>
                 <th className="p-3 text-center">Items</th>
-                <th className="p-3 text-right">Taxable (₹)</th>
-                <th className="p-3 text-right">GST (₹)</th>
-                <th className="p-3 text-right">Net Total (₹)</th>
+                <th className="p-3 text-right">Taxable (â‚¹)</th>
+                <th className="p-3 text-right">GST (â‚¹)</th>
+                <th className="p-3 text-right">Net Total (â‚¹)</th>
                 <th className="p-3 text-center">Actions</th>
               </tr>
             </thead>
@@ -670,7 +670,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04] font-mono">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="p-10 text-center">
+                  <td colSpan={9} className="p-10 text-center">
                     <Loader2 className="w-6 h-6 mx-auto animate-spin text-amber-500" />
                     <p className="text-xs text-slate-500 mt-2">
                       Loading invoices...
@@ -679,7 +679,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
                 </tr>
               ) : invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-10 text-center text-slate-500">
+                  <td colSpan={9} className="p-10 text-center text-slate-500">
                     No invoices found.
                   </td>
                 </tr>
@@ -689,6 +689,10 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
                     key={invoice.rawId}
                     className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition"
                   >
+                    <td className="p-3 font-sans font-semibold text-slate-900 dark:text-white">
+                      {invoice.voucher_no || '-'}
+                    </td>
+
                     <td className="p-3 font-sans">
                       <div className="font-semibold text-slate-900 dark:text-white">
                         {invoice.account_name || '-'}
@@ -785,7 +789,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
                 {totalRecords === 0
                   ? 0
                   : (page - 1) * pageSize + 1}
-                –
+                Ã¢â‚¬â€œ
                 {Math.min(page * pageSize, totalRecords)}
               </strong>{' '}
               of <strong>{totalRecords}</strong> records
@@ -821,8 +825,8 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
                   }
                   disabled={loading || actionLoadingId !== null}
                   className={`w-8 h-8 rounded-lg text-xs font-semibold transition ${pageNumber === page
-                      ? 'bg-amber-500 text-slate-950 shadow-sm'
-                      : 'border border-slate-300 text-slate-600 hover:bg-slate-100'
+                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    : 'border border-slate-300 text-slate-600 hover:bg-slate-100'
                     }`}
                 >
                   {pageNumber}

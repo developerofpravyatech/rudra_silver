@@ -104,8 +104,9 @@ class InventoryPostingService {
                 created_by, updated_by, created_at, updated_at
             ) VALUES (
                 :date, :type, :party, :ref, :narration,
-                :voucher_type, :pc, :gross, :net, 0, 0,
-                0, 0, :amount, 'System', 'System', NOW(), NOW()
+                'System', '', :voucher_type, '', '', '',
+                :pc, :gross, :net, 0, 0, 0, 0, :amount, 0, '',
+                'System', 'System', NOW(), NOW()
             )
         ");
         $stmt->execute([

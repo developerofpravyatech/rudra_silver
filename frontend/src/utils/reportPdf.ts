@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import Swal from 'sweetalert2';
 import { showErrorAlert } from './alert';
+import { amountInWordsIndian } from './amountInWords';
 
 export interface ReportColumnDef {
   header: string;
@@ -458,6 +459,177 @@ export function downloadVoucherPdf(v: VoucherPdfData): void {
   doc.save(`Voucher_${v.voucher_type}_${v.voucher_no}.pdf`);
 }
 
+// -------------------------------------------------------------
+// Journal Voucher Print (classic Rudra Silver Ornaments layout)
+// -------------------------------------------------------------
+export interface JournalVoucherPdfData {
+  voucher_no: string | number;
+  series?: string;
+  voucher_date: string;
+  narration?: string | null;
+  company_name?: string;
+  entries: Array<{
+    ledger_name?: string;
+    ledger_code?: string;
+    debit_amount: number;
+    credit_amount: number;
+    narration?: string;
+  }>;
+}
+
+function formatJournalMoney(amount: number): string {
+  return Number(amount || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatJournalDate(value?: string): string {
+  if (!value) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : value;
+}
+
+export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 40;
+  const contentWidth = pageWidth - margin * 2;
+
+  // Company name — centered at the top
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.text(v.company_name || 'RUDRA SILVER ORNAMENTS', pageWidth / 2, 56, { align: 'center' });
+
+  // Document title — centered
+  doc.setFontSize(11);
+  doc.text('JOURNAL VOUCHER', pageWidth / 2, 74, { align: 'center' });
+
+  // Divider below the header
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.8);
+  doc.line(margin, 86, pageWidth - margin, 86);
+
+  // Voucher number (left) with date directly below it
+  const voucherLabel = `${v.series ? v.series + '/' : ''}${v.voucher_no}`;
+  let y = 106;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`Voucher No. : ${voucherLabel}`, margin, y);
+  y += 15;
+  doc.text(`Date : ${formatJournalDate(v.voucher_date)}`, margin, y);
+
+  // Entries table
+  const entries = Array.isArray(v.entries) ? v.entries : [];
+  const bodyRows = entries.map((e) => [
+    e.ledger_name || e.ledger_code || '—',
+    Number(e.debit_amount) > 0 ? formatJournalMoney(e.debit_amount) : '',
+    Number(e.credit_amount) > 0 ? formatJournalMoney(e.credit_amount) : '',
+  ]);
+  const totalDr = entries.reduce((s, e) => s + Number(e.debit_amount || 0), 0);
+  const totalCr = entries.reduce((s, e) => s + Number(e.credit_amount || 0), 0);
+
+  autoTable(doc, {
+    head: [['Particulars', 'Debit', 'Credit']],
+    body: bodyRows.length > 0 ? bodyRows : [['—', '', '']],
+    foot: [['Total', formatJournalMoney(totalDr), formatJournalMoney(totalCr)]],
+    startY: y + 14,
+    margin: { left: margin, right: margin, top: 40, bottom: 60 },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 10,
+      cellPadding: 6,
+      textColor: [0, 0, 0],
+      lineColor: [0, 0, 0],
+      lineWidth: 0.5,
+      overflow: 'linebreak',
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [255, 255, 255],
+      textColor: [0, 0, 0],
+      fontStyle: 'bold',
+      fontSize: 10,
+      halign: 'center',
+      lineColor: [0, 0, 0],
+      lineWidth: 0.5,
+    },
+    footStyles: {
+      fillColor: [255, 255, 255],
+      textColor: [0, 0, 0],
+      fontStyle: 'bold',
+      fontSize: 10,
+      halign: 'right',
+    },
+    columnStyles: {
+      0: { cellWidth: contentWidth - 220, halign: 'left' },
+      1: { cellWidth: 110, halign: 'right' },
+      2: { cellWidth: 110, halign: 'right' },
+    },
+    didParseCell: (data) => {
+      // Header: Particulars left, amount columns right
+      if (data.section === 'head') {
+        data.cell.styles.halign = data.column.index === 0 ? 'left' : 'right';
+      }
+      // Totals: label on the left, amounts on the right
+      if (data.section === 'foot' && data.column.index === 0) data.cell.styles.halign = 'left';
+      if (data.section === 'foot' && data.column.index > 0) data.cell.styles.halign = 'right';
+    },
+  });
+
+  let afterY = ((doc as any).lastAutoTable?.finalY || y + 60) + 26;
+
+  // Amount in words
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Amount in Words:', margin, afterY);
+  doc.setFont('helvetica', 'normal');
+  const wordsLines = doc.splitTextToSize(amountInWordsIndian(totalDr), contentWidth) as string[];
+  doc.text(wordsLines, margin, afterY + 14);
+  afterY += 14 + wordsLines.length * 12 + 8;
+
+  // Narration (optional)
+  if (v.narration && v.narration.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.text('Narration:', margin, afterY);
+    doc.setFont('helvetica', 'normal');
+    const narrLines = doc.splitTextToSize(v.narration.trim(), contentWidth - 70) as string[];
+    doc.text(narrLines, margin + 72, afterY);
+    afterY += narrLines.length * 12 + 8;
+  }
+
+  // Authorised signatory — bottom right (new page if content is too tall)
+  let sigY = pageHeight - 80;
+  if (afterY + 30 > sigY) {
+    doc.addPage();
+    sigY = pageHeight - 80;
+  }
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.8);
+  doc.line(pageWidth - margin - 150, sigY, pageWidth - margin, sigY);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text('Authorised Signatory', pageWidth - margin, sigY + 13, { align: 'right' });
+
+  return doc;
+}
+
+export function printJournalVoucherPdf(v: JournalVoucherPdfData): void {
+  const doc = buildJournalVoucherPdf(v);
+  doc.autoPrint();
+  const url = doc.output('bloburl');
+  const win = window.open(url, '_blank');
+  if (!win) doc.save(`Journal_Voucher_${v.voucher_no}.pdf`);
+}
+
+export function downloadJournalVoucherPdf(v: JournalVoucherPdfData): void {
+  const doc = buildJournalVoucherPdf(v);
+  doc.save(`Journal_Voucher_${v.voucher_no}.pdf`);
+}
+
 export function buildInvoicePdf(inv: any): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -561,4 +733,249 @@ export function printInvoicePdf(inv: any): void {
 export function downloadInvoicePdf(inv: any): void {
   const doc = buildInvoicePdf(inv);
   doc.save(`Invoice_${inv.voucher_no || inv.id}.pdf`);
+}
+
+// -------------------------------------------------------------
+// Purchase Voucher Print (Old Software A4 Portrait Layout)
+// -------------------------------------------------------------
+export interface PurchaseVoucherPrintItem {
+  description: string;
+  stamp?: string;
+  gross_weight: number;
+  less_weight: number;
+  net_weight: number;
+  tunch: number;
+  wastage: number;
+  pieces: number;
+  labour: number;
+  silver: number;
+  amount: number;
+}
+
+export interface PurchaseVoucherPdfData {
+  company_name?: string;
+  company_phone?: string;
+  supplier_name: string;
+  supplier_city?: string;
+  supplier_phone?: string;
+  voucher_no: string | number;
+  series?: string;
+  voucher_date: string;
+  narration?: string | null;
+  items: PurchaseVoucherPrintItem[];
+  ledger_balance?: {
+    opening_or_prev?: number;
+    opening_type?: string;
+    current_amount?: number;
+    closing_balance?: number;
+    closing_type?: string;
+    fine_gold?: number;
+    fine_silver?: number;
+  };
+}
+
+export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 28;
+  const contentWidth = pageWidth - margin * 2;
+
+  // Header: Company Name & Phone Numbers
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text(v.company_name || 'RUDRA SILVER ORNAMENTS', pageWidth / 2, 38, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  const phoneText = v.company_phone ? `Ph. : ${v.company_phone}` : 'Ph. : 9876543210';
+  doc.text(phoneText, pageWidth / 2, 52, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('PURCHASE VOUCHER', pageWidth / 2, 68, { align: 'center' });
+
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.8);
+  doc.line(margin, 76, pageWidth - margin, 76);
+
+  // Supplier Details (left) & Voucher No / Date (right)
+  let y = 92;
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`M/s. : ${v.supplier_name || '—'}`, margin, y);
+  const vnoText = `${v.series ? v.series + '/' : ''}${v.voucher_no}`;
+  doc.text(`Voucher No. : ${vnoText}`, pageWidth - margin, y, { align: 'right' });
+
+  y += 14;
+  doc.setFont('helvetica', 'normal');
+  const cityLine = v.supplier_city ? `City : ${v.supplier_city}` : '';
+  const phLine = v.supplier_phone ? `Ph. : ${v.supplier_phone}` : '';
+  const supplierSub = [cityLine, phLine].filter(Boolean).join('   |   ');
+  if (supplierSub) {
+    doc.text(supplierSub, margin, y);
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Date : ${formatJournalDate(v.voucher_date)}`, pageWidth - margin, y, { align: 'right' });
+
+  const items = Array.isArray(v.items) ? v.items : [];
+  const totGross = items.reduce((s, r) => s + Number(r.gross_weight || 0), 0);
+  const totLess = items.reduce((s, r) => s + Number(r.less_weight || 0), 0);
+  const totNet = items.reduce((s, r) => s + Number(r.net_weight || 0), 0);
+  const totPcs = items.reduce((s, r) => s + Number(r.pieces || 0), 0);
+  const totLabour = items.reduce((s, r) => s + Number(r.labour || 0), 0);
+  const totSilver = items.reduce((s, r) => s + Number(r.silver || 0), 0);
+  const totAmount = items.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+  const fmt3 = (n: number) => Number(n || 0).toFixed(3);
+  const fmt2 = (n: number) => Number(n || 0).toFixed(2);
+
+  const bodyRows = items.map((r) => [
+    r.description || '—',
+    r.stamp || '—',
+    fmt3(r.gross_weight),
+    fmt3(r.less_weight),
+    fmt3(r.net_weight),
+    fmt2(r.tunch),
+    fmt2(r.wastage),
+    String(r.pieces || 0),
+    fmt2(r.labour),
+    fmt3(r.silver),
+    formatJournalMoney(r.amount),
+  ]);
+
+  autoTable(doc, {
+    head: [['Description', 'Stamp', 'G. Wt.', 'Less Wt.', 'Net Wt.', 'Tunch', 'Wstg', 'Pcs', 'Labour', 'Silver', 'Amount']],
+    body: bodyRows.length > 0 ? bodyRows : [['—', '—', '0.000', '0.000', '0.000', '0.00', '0.00', '0', '0.00', '0.000', '0.00']],
+    foot: [[
+      'TOTAL',
+      '',
+      fmt3(totGross),
+      fmt3(totLess),
+      fmt3(totNet),
+      '',
+      '',
+      String(totPcs),
+      fmt2(totLabour),
+      fmt3(totSilver),
+      formatJournalMoney(totAmount),
+    ]],
+    startY: y + 12,
+    margin: { left: margin, right: margin, top: 36, bottom: 52 },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 7.5,
+      cellPadding: 3.5,
+      textColor: [0, 0, 0],
+      lineColor: [0, 0, 0],
+      lineWidth: 0.4,
+      overflow: 'linebreak',
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [0, 0, 0],
+      fontStyle: 'bold',
+      fontSize: 7.5,
+      halign: 'center',
+    },
+    footStyles: {
+      fillColor: [248, 250, 252],
+      textColor: [0, 0, 0],
+      fontStyle: 'bold',
+      fontSize: 7.5,
+    },
+    columnStyles: {
+      0: { cellWidth: contentWidth - 418, halign: 'left' },
+      1: { cellWidth: 44, halign: 'center' },
+      2: { cellWidth: 40, halign: 'right' },
+      3: { cellWidth: 38, halign: 'right' },
+      4: { cellWidth: 40, halign: 'right' },
+      5: { cellWidth: 34, halign: 'right' },
+      6: { cellWidth: 32, halign: 'right' },
+      7: { cellWidth: 26, halign: 'right' },
+      8: { cellWidth: 42, halign: 'right' },
+      9: { cellWidth: 44, halign: 'right' },
+      10: { cellWidth: 58, halign: 'right' },
+    },
+    didParseCell: (data) => {
+      if ((data.section === 'head' || data.section === 'foot') && data.column.index >= 2) {
+        data.cell.styles.halign = data.column.index === 1 ? 'center' : 'right';
+      }
+      if ((data.section === 'head' || data.section === 'foot') && data.column.index === 0) {
+        data.cell.styles.halign = 'left';
+      }
+    },
+  });
+
+  let afterY = ((doc as any).lastAutoTable?.finalY || y + 80) + 18;
+  if (afterY > pageHeight - 130) {
+    doc.addPage();
+    afterY = 48;
+  }
+
+  // Ledger Balance & Closing Balance Box
+  const lb = v.ledger_balance;
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.5);
+  doc.rect(margin, afterY, contentWidth, 58);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('Ledger Balance Details', margin + 8, afterY + 14);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const prevBal = Number(lb?.opening_or_prev ?? 0);
+  const prevType = lb?.opening_type || 'CR';
+  const curAmt = Number(lb?.current_amount ?? totAmount);
+  const closeBal = Number(lb?.closing_balance ?? curAmt);
+  const closeType = lb?.closing_type || 'CR';
+
+  doc.text(`Previous Balance : INR ${formatJournalMoney(prevBal)} ${prevType}`, margin + 8, afterY + 30);
+  doc.text(`Current Voucher  : INR ${formatJournalMoney(curAmt)}`, margin + 8, afterY + 44);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Closing Balance : INR ${formatJournalMoney(closeBal)} ${closeType}`, pageWidth - margin - 8, afterY + 30, { align: 'right' });
+  if (lb && (Number(lb.fine_gold || 0) !== 0 || Number(lb.fine_silver || 0) !== 0)) {
+    doc.setFont('helvetica', 'normal');
+    doc.text(
+      `Metal Fine Bal — Gold: ${fmt3(lb.fine_gold || 0)} g | Silver: ${fmt3(lb.fine_silver || 0)} g`,
+      pageWidth - margin - 8,
+      afterY + 44,
+      { align: 'right' }
+    );
+  }
+
+  afterY += 74;
+  if (v.narration && v.narration.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('Narration:', margin, afterY);
+    doc.setFont('helvetica', 'normal');
+    const narrLines = doc.splitTextToSize(v.narration.trim(), contentWidth - 55) as string[];
+    doc.text(narrLines, margin + 52, afterY);
+  }
+
+  // Page numbers ("Page 1 Of 1") on all pages
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Page ${p} Of ${totalPages}`, pageWidth - margin, pageHeight - 20, { align: 'right' });
+  }
+
+  return doc;
+}
+
+export function printPurchaseVoucherPdf(v: PurchaseVoucherPdfData): void {
+  const doc = buildPurchaseVoucherPdf(v);
+  doc.autoPrint();
+  const url = doc.output('bloburl');
+  const win = window.open(url, '_blank');
+  if (!win) doc.save(`Purchase_${v.series || 'PURCHASE'}_${v.voucher_no}.pdf`);
 }

@@ -12,6 +12,7 @@ import {
 } from '../../services/api';
 import type { KarigarRecord, KarigarFilterParams } from '../../types';
 import { showErrorAlert } from '../../utils/alert';
+import { notify, confirmDelete, confirmAction } from '../../utils/notify';
 
 interface Props {
   onNavigateAdd: () => void;
@@ -56,20 +57,27 @@ export const KarigarListPage: React.FC<Props> = ({ onNavigateAdd, onNavigateEdit
   }, []);
 
   const handleDelete = async (record: KarigarRecord) => {
-    if (!window.confirm(`Delete Karigar "${record.karigar_name}"?\nThis cannot be undone.`)) return;
+    const ok = await confirmDelete(`Delete Karigar "${record.karigar_name}"? This cannot be undone.`, 'Delete Karigar?');
+    if (!ok) return;
+    const tid = notify.loading('Deleting karigar...');
     try {
       await deleteKarigar(record.id);
+      notify.dismiss(tid);
+      notify.success(`Karigar "${record.karigar_name}" deleted.`);
       load();
     } catch (e: any) {
+      notify.dismiss(tid);
       showErrorAlert('Error deleting karigar: ' + (e.message || ''));
     }
   };
 
   const handleToggle = async (record: KarigarRecord) => {
     const action = record.status === 'Active' ? 'Deactivate' : 'Activate';
-    if (!window.confirm(`${action} "${record.karigar_name}"?`)) return;
+    const ok = await confirmAction({ title: `${action} Karigar?`, text: `${action} "${record.karigar_name}"?`, confirmText: `Yes, ${action}`, icon: 'question', confirmColor: '#2563eb' });
+    if (!ok) return;
     try {
       await toggleKarigarStatus(record.id);
+      notify.success(`Karigar "${record.karigar_name}" ${action.toLowerCase()}d.`);
       load();
     } catch (e: any) {
       showErrorAlert('Error toggling karigar status: ' + (e.message || ''));

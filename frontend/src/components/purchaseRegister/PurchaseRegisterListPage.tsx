@@ -683,7 +683,7 @@ export const PurchaseRegisterListPage: React.FC<PurchaseRegisterListPageProps> =
                 { label: 'Include Metal', state: includeMetal, set: setIncludeMetal },
                 { label: 'In Stock', state: inStock, set: setInStock },
               ].map((cb) => (
-                <label key={cb.label} className="flex items-center gap-1.5 cursor-pointer select-none">
+                <label key={cb.label} className="flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={cb.state}

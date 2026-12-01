@@ -25,6 +25,7 @@ import {
   FileText,
   PieChart,
   Landmark,
+  Bell,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -60,6 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'daily-entry': '/daily-entry',
     'daily-balance': '/daily-balance',
     transactions: '/transactions',
+    'cash-book': '/cash-book',
     'silver-bullion': '/silver-bullion',
     'purchase-register': '/purchase-register',
     'sale-register': '/sale-register',
@@ -73,36 +75,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'accounting-vouchers': '/accounting-vouchers',
     'accounting-reports': '/accounting-reports',
     returns: '/returns',
+    reminders: '/reminders',
     'scale-connection': '/scale-connection',
     settings: '/settings',
   };
 
-  const navItems: Array<{ id: string; label: string; icon: any; badge?: string }> = [
+  const navItems: Array<{ id: string; label: string; icon: any; badge?: string; shortcut?: string }> = [
     { id: 'dashboard', label: 'Dashboard', icon: Home },
     { id: 'category-list', label: 'Categories', icon: Tags },
     { id: 'customers', label: 'Customers', icon: Contact },
-    { id: 'stock-list', label: 'Stock List', icon: Package },
-    { id: 'metal-stock', label: 'Metal Stock', icon: Layers },
+    { id: 'stock-list', label: 'Stock List', icon: Package, shortcut: 'F9' },
+    { id: 'metal-stock', label: 'Metal Stock', icon: Layers, shortcut: 'F2' },
     { id: 'item-master', label: 'Item Master', icon: Sparkles },
-    { id: 'purchase-register', label: 'Purchase Register', icon: Receipt },
-    { id: 'sale-register', label: 'Sale Register', icon: ShoppingBag },
-    { id: 'daily-balance', label: 'Daily Balance', icon: Scale },
-    { id: 'transactions', label: 'Dailys Transaction', icon: List },
-    { id: 'silver-bullion', label: 'Silver Bullion', icon: Coins },
-    { id: 'customer-profit-report', label: 'Customer Profit', icon: BarChart3 },
-    { id: 'age-wise-list', label: 'Age Wise List', icon: Clock },
+    { id: 'purchase-register', label: 'Purchase Register', icon: Receipt, shortcut: 'Ctrl + B' },
+    { id: 'sale-register', label: 'Sale Register', icon: ShoppingBag, shortcut: 'Ctrl + A' },
+    { id: 'daily-balance', label: 'Daily Balance', icon: Scale, shortcut: 'F3' },
+    { id: 'transactions', label: 'Daily Transaction', icon: List, shortcut: 'F5' },
+    { id: 'cash-book', label: 'Cash Book', icon: BookOpen, shortcut: 'F6' },
+    { id: 'silver-bullion', label: 'Silver Bullion', icon: Coins, shortcut: 'F7' },
+    { id: 'customer-profit-report', label: 'Customer Profit', icon: BarChart3, shortcut: 'Ctrl + C' },
+    { id: 'age-wise-list', label: 'Age Wise List', icon: Clock, shortcut: 'F4' },
     { id: 'karigar', label: 'Karigar', icon: UserPlus },
     { id: 'accounting-vouchers', label: 'Vouchers', icon: FileText },
     { id: 'invoice-history', label: 'Invoice', icon: Clock },
-    //{ id: 'account-groups', label: 'Account Groups', icon: Layers },
-    { id: 'ledger-master', label: 'Ledger Master', icon: Landmark },
-    { id: 'accounting-reports', label: 'Accounting-reports', icon: PieChart },
+    { id: 'account-groups', label: 'Account Groups', icon: Layers },
+    { id: 'ledger-master', label: 'Ledger Master', icon: Landmark, shortcut: 'F1' },
+    { id: 'accounting-reports', label: 'Accounting Reports', icon: PieChart },
+    //  { id: 'reminders', label: 'Reminders', icon: Bell },
     { id: 'user-management', label: 'Users', icon: Users },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   return (
-    <aside className="w-60 bg-white dark:bg-[#0a0d13] border-r border-slate-200 dark:border-white/[0.07] flex flex-col justify-between h-full sticky top-0 select-none shrink-0 overflow-y-auto transition-colors duration-200">
+    <aside className="w-60 bg-white dark:bg-[#0a0d13] border-r border-slate-200 dark:border-white/[0.07] flex flex-col justify-between h-full sticky top-0 shrink-0 overflow-y-auto transition-colors duration-200">
       {/* Navigation Links */}
       <div className="px-3 pt-6 pb-3 space-y-1">
         {navItems.map((item) => {
@@ -128,14 +133,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 const path = tabToPath[item.id];
                 if (path) navigate(path);
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 group relative ${isActive
+              aria-keyshortcuts={item.shortcut ? item.shortcut.replace(/\s*\+\s*/g, '+').replace('Ctrl', 'Control') : undefined}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 group relative ${isActive
                 ? 'bg-amber-50 text-amber-900 font-semibold border border-amber-300 shadow-xs dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-400/60 dark:shadow-[0_0_15px_rgba(212,175,55,0.25)]'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/[0.04]'
                 }`}
             >
-              <div className="flex items-center space-x-3">
+              <div className="flex items-center space-x-3 min-w-0">
                 <Icon
-                  className={`w-4 h-4 transition-colors ${isActive
+                  className={`w-4 h-4 shrink-0 transition-colors ${isActive
                     ? 'text-amber-600 dark:text-amber-400'
                     : 'text-slate-400 group-hover:text-amber-600 dark:text-slate-400 dark:group-hover:text-amber-300'
                     }`}
@@ -143,11 +149,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate">{item.label}</span>
               </div>
 
-              {item.badge && (
-                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-400 text-[#0b0e14] shadow-xs">
-                  {item.badge}
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                {item.badge && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-400 text-[#0b0e14] shadow-xs">
+                    {item.badge}
+                  </span>
+                )}
+                {item.shortcut && (
+                  <kbd
+                    title={`Keyboard shortcut: ${item.shortcut}`}
+                    className={`px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-semibold leading-none tracking-wider ${isActive
+                      ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-400/15 dark:border-amber-400/50 dark:text-amber-300'
+                      : 'bg-slate-100 border-slate-300 text-slate-500 dark:bg-white/[0.05] dark:border-white/15 dark:text-slate-400'
+                      }`}
+                  >
+                    {item.shortcut}
+                  </kbd>
+                )}
+              </div>
             </button>
           );
         })}

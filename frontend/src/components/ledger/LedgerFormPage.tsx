@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Save, X, ArrowLeft, AlertCircle, Loader2 } from 'lucide-react';
 import type { Ledger, AccountGroup } from '../../types';
 import { createLedger, updateLedger, fetchLedgerById, fetchLedgerNextCode, fetchAccountGroupsDropdown } from '../../services/api';
-import { reqText, reqSelect, nonNegNum, optMobile, optEmail, focusFirstError, FieldErrors } from '../../utils/validation';
+import { reqText, reqSelect, nonNegNum, optMobile, optEmail, optGst, focusFirstError, FieldErrors } from '../../utils/validation';
 
 interface Props {
   ledgerId?: number | null;
@@ -78,6 +78,8 @@ export const LedgerFormPage: React.FC<Props> = ({ ledgerId, onBack, onSuccess })
     if (mErr) errs.mobile = mErr;
     const eErr = optEmail(form.email, 'Email');
     if (eErr) errs.email = eErr;
+    const gstErr = optGst(form.gst_no);
+    if (gstErr) errs.gst_no = gstErr;
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) { focusFirstError(); return false; }
     return true;

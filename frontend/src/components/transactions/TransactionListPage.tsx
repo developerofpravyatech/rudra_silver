@@ -526,7 +526,7 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <div className="p-3 sm:p-5 lg:p-6 max-w-[1900px] mx-auto w-full space-y-3.5">
         {/* TOP HEADER */}
         <div className="bg-white dark:bg-[#0e121b] rounded-2xl border border-slate-200 dark:border-white/[0.08] shadow-xs p-4 flex items-center justify-between">
@@ -801,7 +801,7 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
 
                 {/* Checkboxes */}
                 <div className="flex flex-wrap items-center gap-3.5 text-xs">
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={isUndelivered}
@@ -810,7 +810,7 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
                     />
                     <span>Undeliver</span>
                   </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={hasStudDetails}
@@ -819,7 +819,7 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
                     />
                     <span>Stud Details</span>
                   </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={accountsOnly}
@@ -828,7 +828,7 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
                     />
                     <span>Accounts</span>
                   </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={excludeZero}
@@ -1038,7 +1038,6 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
                       <td className="py-2.5 px-3 text-center">
                         <div className="flex items-center justify-center gap-1 text-slate-400">
                           <button onClick={() => setViewingItem(r)} className="p-1 hover:text-amber-500 cursor-pointer" title="View Details"><Eye className="w-3.5 h-3.5" /></button>
-                          <button onClick={() => handleEditClick(r.id)} className="p-1 hover:text-blue-500 cursor-pointer" title="Edit on page"><Edit2 className="w-3.5 h-3.5" /></button>
                           <button onClick={() => handleDelete(r.id, r.party_name)} className="p-1 hover:text-rose-500 cursor-pointer" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
                         </div>
                       </td>

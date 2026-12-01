@@ -33,6 +33,7 @@ export interface DashboardOverviewData {
     suppliers: number;
     karigars: number;
     items: number;
+    stock: number;
   };
   daily_balance: Array<{
     date: string;
@@ -88,11 +89,15 @@ export async function fetchDashboardOverview(
   return res.json();
 }
 export async function fetchInvoiceDetail(id: number): Promise<any> {
-  const res = await fetch(`${API_BASE}/invoices/${id}`, {
+  const res = await fetch(`${API_BASE}/invoice-history/${id}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error('Failed to load invoice');
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (data?.data) {
+    return { ...data.data, items: data.items ?? data.data.items ?? [] };
+  }
+  return data;
 }
 export async function fetchRecentInvoices(limit = 5): Promise<any[]> {
   const res = await fetch(`${API_BASE}/invoices?limit=${limit}`, {
@@ -108,6 +113,7 @@ export interface InvoiceListQuery {
   limit?: number;
   search?: string;
   voucher_type?: string;
+  voucherType?: string;
   payment_status?: string;
   from_date?: string;
   to_date?: string;
@@ -119,6 +125,86 @@ export interface InvoiceListResponse {
   page: number;
   limit: number;
   totalPages: number;
+}
+
+export interface InvoiceHistoryQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  invoice_type?: 'SALE' | 'PURCHASE';
+  payment_status?: string;
+  from_date?: string;
+  to_date?: string;
+}
+
+export interface InvoiceHistoryResponse {
+  items: any[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+// â”€â”€ Invoice History Listing (read-only, from invoice_master/invoice_items) â”€â”€
+
+export async function fetchInvoiceHistoryPaginated(
+  params?: InvoiceHistoryQuery
+): Promise<InvoiceHistoryResponse>;
+export async function fetchInvoiceHistoryPaginated(
+  pageOrParams: number | InvoiceHistoryQuery = 1,
+  limit = 50,
+  search?: string,
+  invoiceType?: 'SALE' | 'PURCHASE',
+  fromDate?: string,
+  toDate?: string
+): Promise<InvoiceHistoryResponse> {
+  const paramsQ: InvoiceHistoryQuery = typeof pageOrParams === 'object'
+    ? pageOrParams
+    : {
+      page: typeof pageOrParams === 'number' ? pageOrParams : 1,
+      limit,
+      search,
+      invoice_type: invoiceType,
+      from_date: fromDate,
+      to_date: toDate,
+    };
+
+  const isValidPage = Number.isFinite(Number(paramsQ.page)) && Number(paramsQ.page) > 0;
+  const isValidLimit = Number.isFinite(Number(paramsQ.limit)) && Number(paramsQ.limit) > 0 && Number(paramsQ.limit) <= 100;
+
+  const currentPage = Math.max(1, isValidPage ? Number(paramsQ.page) : 1);
+  const pageLimit = Math.max(1, isValidLimit ? Number(paramsQ.limit) : 50);
+  const qs = new URLSearchParams({
+    page: String(currentPage),
+    limit: String(pageLimit),
+  });
+  if (paramsQ.search?.trim()) qs.set('search', paramsQ.search.trim());
+  if (paramsQ.invoice_type) {
+    qs.set('invoice_type', paramsQ.invoice_type);
+  }
+  if (paramsQ.payment_status && paramsQ.payment_status !== 'ALL') {
+    qs.set('payment_status', paramsQ.payment_status);
+  }
+  if (paramsQ.from_date) qs.set('from_date', paramsQ.from_date);
+  if (paramsQ.to_date) qs.set('to_date', paramsQ.to_date);
+
+  const res = await fetch(`${API_BASE}/invoice-history?${qs.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.message || data?.error || 'Failed to load invoice history');
+  }
+  const total = Number(data.total || 0);
+  const responsePage = Number(data.page || currentPage);
+  const responseLimit = Number(data.limit || pageLimit);
+  return {
+    items: Array.isArray(data.items) ? data.items : [],
+    total,
+    page: responsePage,
+    limit: responseLimit,
+    totalPages: Math.max(1, Math.ceil(total / responseLimit)),
+  };
 }
 
 // Supports the object query used by Invoice History and the existing
@@ -147,14 +233,14 @@ export async function fetchInvoicesPaginated(
   const params: InvoiceListQuery = typeof pageOrParams === 'object'
     ? pageOrParams
     : {
-        page: pageOrParams,
-        limit,
-        search,
-        voucher_type: voucherType,
-        payment_status: paymentStatus,
-        from_date: fromDate,
-        to_date: toDate,
-      };
+      page: pageOrParams,
+      limit,
+      search,
+      voucher_type: voucherType,
+      payment_status: paymentStatus,
+      from_date: fromDate,
+      to_date: toDate,
+    };
 
   const currentPage = Math.max(1, Number(params.page || 1));
   const pageLimit = Math.max(1, Math.min(100, Number(params.limit || 5)));
@@ -192,7 +278,7 @@ export async function fetchInvoicesPaginated(
 }
 
 export async function deleteInvoice(id: number): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/v1/vouchers/${id}`, {
+  const res = await fetch(`${API_BASE}/invoice-history/${id}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
@@ -359,7 +445,7 @@ export async function searchVouchers(query: string): Promise<any[]> {
   return await res.json();
 }
 
-// ─── Mobile Auth API ────────────────────────────────────────────────────────
+// â”€â”€â”€ Mobile Auth API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const getAuthHeaders = (): Record<string, string> => {
   const token = localStorage.getItem('rudra_auth_token');
@@ -500,7 +586,7 @@ export async function logoutApi(): Promise<void> {
       headers: getAuthHeaders(),
     });
   } catch {
-    // ignore — token is cleared locally regardless
+    // ignore â€” token is cleared locally regardless
   }
 }
 
@@ -585,7 +671,7 @@ export async function toggleUserStatusApi(id: number, is_active: boolean): Promi
   return res.json();
 }
 
-// ─── Item Master API ──────────────────────────────────────────────────────────
+// â”€â”€â”€ Item Master API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function fetchItemsApi(params: {
   search?: string;
@@ -1939,7 +2025,7 @@ export async function fetchPurchaseRegisterById(id: number): Promise<PurchaseReg
 }
 
 export async function createPurchaseRegister(data: Partial<PurchaseRegisterRecord>): Promise<{ success: boolean; message: string; data: PurchaseRegisterRecord }> {
-  const res = await fetch(`/api/purchase-register`, {
+  const res = await fetch(`${API_BASE}/purchase-register`, {
     method: 'POST',
     headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -1952,7 +2038,7 @@ export async function createPurchaseRegister(data: Partial<PurchaseRegisterRecor
 }
 
 export async function updatePurchaseRegister(id: number, data: Partial<PurchaseRegisterRecord>): Promise<{ success: boolean; message: string; data: PurchaseRegisterRecord }> {
-  const res = await fetch(`/api/purchase-register/${id}`, {
+  const res = await fetch(`${API_BASE}/purchase-register/${id}`, {
     method: 'PUT',
     headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -1965,7 +2051,7 @@ export async function updatePurchaseRegister(id: number, data: Partial<PurchaseR
 }
 
 export async function deletePurchaseRegister(id: number): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`/api/purchase-register/${id}`, {
+  const res = await fetch(`${API_BASE}/purchase-register/${id}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
@@ -2102,7 +2188,7 @@ export async function fetchSaleRegisterById(id: number): Promise<SaleRegisterRec
 }
 
 export async function createSaleRegister(data: Partial<SaleRegisterRecord>): Promise<{ success: boolean; message: string; data: SaleRegisterRecord }> {
-  const res = await fetch(`/api/sale-register`, {
+  const res = await fetch(`${API_BASE}/sale-register`, {
     method: 'POST',
     headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -2115,7 +2201,7 @@ export async function createSaleRegister(data: Partial<SaleRegisterRecord>): Pro
 }
 
 export async function updateSaleRegister(id: number, data: Partial<SaleRegisterRecord>): Promise<{ success: boolean; message: string; data: SaleRegisterRecord }> {
-  const res = await fetch(`/api/sale-register/${id}`, {
+  const res = await fetch(`${API_BASE}/sale-register/${id}`, {
     method: 'PUT',
     headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -2128,7 +2214,7 @@ export async function updateSaleRegister(id: number, data: Partial<SaleRegisterR
 }
 
 export async function deleteSaleRegister(id: number): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`/api/sale-register/${id}`, {
+  const res = await fetch(`${API_BASE}/sale-register/${id}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
@@ -2871,13 +2957,176 @@ export async function fetchAccountingVoucherById(id: number): Promise<Accounting
   return json.data;
 }
 
-export async function fetchNextVoucherNo(type: string, series?: string): Promise<number> {
+export async function fetchNextVoucherNo(type: string, series?: string, branchId?: number): Promise<number> {
   const qs = new URLSearchParams({ voucher_type: type });
   if (series) qs.set('series', series);
+  if (branchId && branchId > 0) qs.set('branch_id', String(branchId));
   const res = await fetch(`/api/accounting-vouchers/next-no?${qs.toString()}`, { headers: getAuthHeaders() });
   if (!res.ok) throw new Error('Failed to get next voucher number.');
   const json = await res.json();
   return json.next_no;
+}
+
+export async function fetchVoucherSeriesList(voucherType: string): Promise<{ data: string[]; default_series: string }> {
+  const qs = new URLSearchParams({ voucher_type: voucherType });
+  const res = await fetch(`/api/accounting-vouchers/series?${qs.toString()}`, { headers: getAuthHeaders() });
+  if (!res.ok) return { data: [], default_series: '' };
+  const json = await res.json();
+  return {
+    data: Array.isArray(json.data) ? json.data : [],
+    default_series: String(json.default_series || ''),
+  };
+}
+
+export async function fetchPurchaseVoucherMeta(): Promise<{ units: Array<{ id: number; code: string; name: string }>; payment_modes: string[] }> {
+  const res = await fetch(`/api/accounting-vouchers/purchase-meta`, { headers: getAuthHeaders() });
+  if (!res.ok) return { units: [{ id: 1, code: 'GMS', name: 'Grams' }], payment_modes: ['CASH', 'CARD', 'CHEQUE', 'UPI', 'ONLINE', 'OTHER'] };
+  const json = await res.json();
+  return {
+    units: Array.isArray(json.units) ? json.units : [],
+    payment_modes: Array.isArray(json.payment_modes) ? json.payment_modes : ['CASH', 'CARD', 'CHEQUE', 'UPI', 'ONLINE', 'OTHER'],
+  };
+}
+
+// -------------------------------------------------------------
+// REMINDERS / DATES TO REMEMBER APIS
+// -------------------------------------------------------------
+export type ReminderCategoryKey =
+  | 'ALL'
+  | 'ORDER_DUE_DATE'
+  | 'REPAIR_DUE_DATE'
+  | 'PDC'
+  | 'SELECTED'
+  | 'DUE_PAYMENT'
+  | 'KARIGAR_DUE_DATE'
+  | 'GENERAL'
+  | 'GIRVI'
+  | 'KITTY';
+
+export interface ReminderRecord {
+  id: number;
+  reminder_type: Exclude<ReminderCategoryKey, 'ALL' | 'SELECTED'>;
+  source_type?: string | null;
+  source_id?: number | null;
+  party_id?: number | null;
+  title?: string | null;
+  party_name: string;
+  phone?: string | null;
+  description: string;
+  status: 'PENDING' | 'COMPLETED' | 'SNOOZED' | 'CANCELLED';
+  transaction_date?: string | null;
+  due_date: string;
+  snoozed_until?: string | null;
+  over_days: number;
+  urgency: 'OVERDUE' | 'DUE_TODAY' | 'UPCOMING' | 'COMPLETED';
+  gold_wt: number;
+  silver_wt: number;
+  amount: number;
+  is_flagged: number;
+  notes?: string | null;
+}
+
+export interface ReminderListResponse {
+  success: boolean;
+  data: ReminderRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  counts: Record<string, number>;
+  summary: {
+    overdue_count: number;
+    due_today_count: number;
+    upcoming_count: number;
+  };
+}
+
+export interface ReminderDashboardSummary {
+  success: boolean;
+  overdue_count: number;
+  due_today_count: number;
+  upcoming_count: number;
+  reminders: ReminderRecord[];
+}
+
+export async function fetchReminders(params: Record<string, string | number> = {}): Promise<ReminderListResponse> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  });
+  const res = await fetch(`${API_BASE}/reminders?${qs.toString()}`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('Failed to load reminders.');
+  return res.json();
+}
+
+export async function fetchReminderDashboardSummary(): Promise<ReminderDashboardSummary> {
+  const res = await fetch(`${API_BASE}/reminders/dashboard-summary`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('Failed to load reminder summary.');
+  return res.json();
+}
+
+export async function createReminder(data: Partial<ReminderRecord>): Promise<{ success: boolean; id: number; message: string }> {
+  const res = await fetch(`${API_BASE}/reminders`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || 'Failed to create reminder.');
+  return json;
+}
+
+export async function updateReminder(id: number, data: Partial<ReminderRecord>): Promise<void> {
+  const res = await fetch(`${API_BASE}/reminders/${id}`, {
+    method: 'PUT',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || 'Failed to update reminder.');
+}
+
+export async function completeReminder(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/reminders/${id}/complete`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to complete reminder.');
+}
+
+export async function snoozeReminder(id: number, payload: { days?: number; snoozed_until?: string }): Promise<void> {
+  const res = await fetch(`${API_BASE}/reminders/${id}/snooze`, {
+    method: 'PATCH',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to snooze reminder.');
+}
+
+export async function toggleReminderFlag(id: number): Promise<{ is_flagged: number }> {
+  const res = await fetch(`${API_BASE}/reminders/${id}/flag`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to toggle flag.');
+  return res.json();
+}
+
+export async function updateReminderDueDate(id: number, dueDate: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/reminders/${id}/due-date`, {
+    method: 'PATCH',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ due_date: dueDate }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || 'Failed to update due date.');
+}
+
+export async function deleteReminder(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/reminders/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to delete reminder.');
 }
 
 export async function fetchVoucherBranches(): Promise<Array<{ id: number; code: string; name: string; city?: string }>> {
@@ -2927,6 +3176,15 @@ export async function deleteAccountingVoucher(id: number): Promise<void> {
   });
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json.message || 'Failed to cancel voucher.');
+}
+
+export async function cancelAccountingVoucherInvoice(id: number): Promise<void> {
+  const res = await fetch(`/api/accounting-vouchers/${id}/cancel`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || 'Failed to cancel invoice.');
 }
 
 // -------------------------------------------------------------

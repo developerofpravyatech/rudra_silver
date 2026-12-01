@@ -1,0 +1,1773 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Plus,
+  Trash2,
+  Save,
+  ArrowLeft,
+  AlertCircle,
+  Loader2,
+  Printer,
+  ChevronLeft,
+  ChevronRight,
+  FilePlus2,
+  CheckCircle2,
+  Search,
+  ChevronDown,
+  X,
+  CreditCard,
+  Download,
+  Upload,
+  BookOpen,
+  Ban,
+} from 'lucide-react';
+import Swal from 'sweetalert2';
+import { notify, confirmDelete } from '../../utils/notify';
+import { printPurchaseVoucherPdf } from '../../utils/reportPdf';
+import { focusFirstError } from '../../utils/validation';
+import { PurchaseMaterialEntryModal, type MaterialEntryRow } from './PurchaseMaterialEntryModal';
+import { PurchasePaymentModal, type PaymentEntryRow } from './PurchasePaymentModal';
+import { PurchaseReceiptModal } from './PurchaseReceiptModal';
+import {
+  BhavModal,
+  TransferBalanceModal,
+  CommissionModal,
+  FinalAmountModal,
+  type VoucherAdjustmentItem,
+  type AdjustmentCategory,
+} from './PurchaseAdjustmentModals';
+import {
+  fetchLedgerDropdown,
+  fetchLedgerBalance,
+  fetchNextVoucherNo,
+  fetchVoucherSeriesList,
+  fetchVoucherBranches,
+  fetchPurchaseVoucherMeta,
+  fetchItemsApi,
+  fetchAdjacentVoucherId,
+  createAccountingVoucher,
+  updateAccountingVoucher,
+  deleteAccountingVoucher,
+  cancelAccountingVoucherInvoice,
+  fetchAccountingVoucherById,
+  type LedgerBalanceResult,
+} from '../../services/api';
+import type { ItemRecord } from '../../types';
+
+interface LedgerOption {
+  id: number;
+  ledger_code: string;
+  ledger_name: string;
+  group_name: string;
+  account_type?: string;
+  mobile?: string;
+  city?: string;
+}
+
+interface VoucherRow {
+  type: 'Dr' | 'Cr';
+  ledger_id: number;
+  ledger_name: string;
+  sub_account: string;
+  debit_amount: string;
+  credit_amount: string;
+  narration: string;
+}
+
+export interface PurchaseItemRow {
+  type: string;
+  item_id: number;
+  item_name: string;
+  remarks: string;
+  pieces: string;
+  gross_weight: string;
+  less_weight: string;
+  net_weight: string;
+  unit: string;
+  tunch: string;
+  wastage: string;
+  rate: string;
+  dia_wt: string;
+  stn_wt: string;
+  labour: string;
+  labour_on: 'PER_GRAM_NET' | 'PER_GRAM_GROSS' | 'PER_PIECE' | 'PERCENTAGE';
+  other: string;
+  fine_weight: string;
+  total_amount: string;
+}
+
+interface Props {
+  voucherId?: number | null;
+  onBack: () => void;
+  onSuccess?: () => void;
+}
+
+const createBlankRow = (type: 'Dr' | 'Cr' = 'Dr'): VoucherRow => ({
+  type,
+  ledger_id: 0,
+  ledger_name: '',
+  sub_account: '',
+  debit_amount: '',
+  credit_amount: '',
+  narration: '',
+});
+
+const createBlankPurchaseItem = (defaultUnit = 'GMS'): PurchaseItemRow => ({
+  type: 'P',
+  item_id: 0,
+  item_name: '',
+  remarks: '',
+  pieces: '1',
+  gross_weight: '',
+  less_weight: '0.000',
+  net_weight: '0.000',
+  unit: defaultUnit,
+  tunch: '',
+  wastage: '0.00',
+  rate: '',
+  dia_wt: '0.000',
+  stn_wt: '0.000',
+  labour: '0.00',
+  labour_on: 'PER_GRAM_NET',
+  other: '0.00',
+  fine_weight: '0.000',
+  total_amount: '0.00',
+});
+
+const recalcPurchaseItem = (row: PurchaseItemRow): PurchaseItemRow => {
+  const gr = parseFloat(row.gross_weight) || 0;
+  const less = parseFloat(row.less_weight) || 0;
+  const net = Math.max(0, Math.round((gr - less) * 1000) / 1000);
+  const tunch = parseFloat(row.tunch) || 0;
+  const wstg = parseFloat(row.wastage) || 0;
+  const effPurity = tunch + wstg;
+  const fine = Math.round(((net * effPurity) / 100) * 1000) / 1000;
+  const rate = parseFloat(row.rate) || 0;
+  const metalAmt = Math.round(fine * rate * 100) / 100;
+  const labourRate = parseFloat(row.labour) || 0;
+  const pcs = parseInt(row.pieces || '1', 10) || 1;
+  let labourAmt = 0;
+  if (row.labour_on === 'PER_GRAM_GROSS') labourAmt = Math.round(gr * labourRate * 100) / 100;
+  else if (row.labour_on === 'PER_PIECE') labourAmt = Math.round(pcs * labourRate * 100) / 100;
+  else if (row.labour_on === 'PERCENTAGE') labourAmt = Math.round(((metalAmt * labourRate) / 100) * 100) / 100;
+  else labourAmt = Math.round(net * labourRate * 100) / 100;
+  const otherAmt = parseFloat(row.other) || 0;
+  const total = Math.round((metalAmt + labourAmt + otherAmt) * 100) / 100;
+
+  return {
+    ...row,
+    net_weight: net.toFixed(3),
+    fine_weight: fine.toFixed(3),
+    total_amount: total.toFixed(2),
+  };
+};
+
+const SearchablePartySelect: React.FC<{
+  value: number;
+  options: LedgerOption[];
+  onChange: (ledgerId: number) => void;
+  hasError?: boolean;
+}> = ({ value, options, onChange, hasError }) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selected = options.find((o) => o.id === value);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filtered = options.filter((o) => {
+    if (!query.trim()) return true;
+    const q = query.toLowerCase();
+    return (
+      o.ledger_name.toLowerCase().includes(q) ||
+      (o.group_name || '').toLowerCase().includes(q) ||
+      (o.ledger_code || '').toLowerCase().includes(q) ||
+      (o.mobile || '').toLowerCase().includes(q) ||
+      (o.city || '').toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div ref={containerRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setQuery('');
+        }}
+        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${hasError
+          ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/20'
+          : 'border-slate-200 dark:border-white/10 hover:border-indigo-400'
+          }`}
+      >
+        <span className="truncate font-medium">
+          {selected ? selected.ledger_name : '-- Select Supplier / Account --'}
+        </span>
+        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full mt-1 z-50 w-72 sm:w-80 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden">
+          <div className="p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search account name, group, mobile..."
+              className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} className="text-slate-400 hover:text-slate-600">
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
+            {filtered.length === 0 ? (
+              <div className="p-3 text-center text-xs text-slate-400">No matching accounts found</div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.id);
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition flex items-center justify-between gap-2 ${opt.id === value ? 'bg-indigo-50/70 dark:bg-indigo-500/15 font-semibold' : ''
+                    }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-slate-800 dark:text-slate-100 truncate">{opt.ledger_name}</div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {opt.group_name}
+                      {opt.city ? ` • ${opt.city}` : ''}
+                      {opt.mobile ? ` • ${opt.mobile}` : ''}
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 shrink-0">
+                    {opt.ledger_code}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherId, onBack }) => {
+  const navigate = useNavigate();
+  const [currentId, setCurrentId] = useState<number | null>(initialVoucherId || null);
+  const isEdit = Boolean(currentId);
+
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [creditDays, setCreditDays] = useState<number>(0);
+  const [series, setSeries] = useState('');
+  const [seriesOptions, setSeriesOptions] = useState<string[]>([]);
+  const [seriesOpen, setSeriesOpen] = useState(false);
+  const seriesRef = useRef<HTMLDivElement>(null);
+
+  const [branchId, setBranchId] = useState<number>(1);
+  const [isFinalVoucher, setIsFinalVoucher] = useState<boolean>(false);
+  const [voucherNo, setVoucherNo] = useState<number>(1);
+  const [voucherStatus, setVoucherStatus] = useState<string>('NEW');
+  const [commonNarration, setCommonNarration] = useState('');
+
+  const [prevId, setPrevId] = useState<number | null>(null);
+  const [nextId, setNextId] = useState<number | null>(null);
+
+  // 1. Purchase Item Entry Grid
+  const [purchaseItems, setPurchaseItems] = useState<PurchaseItemRow[]>([createBlankPurchaseItem()]);
+
+  // 2. Double-entry accounting grid (Dr Purchase Account, Cr Supplier Account)
+  const [rows, setRows] = useState<VoucherRow[]>([createBlankRow('Dr'), createBlankRow('Cr')]);
+  const [activeRowIndex, setActiveRowIndex] = useState<number>(0);
+
+  // Master data
+  const [branches, setBranches] = useState<Array<{ id: number; code: string; name: string; phone?: string }>>([]);
+  const [ledgerOptions, setLedgerOptions] = useState<LedgerOption[]>([]);
+  const [itemOptions, setItemOptions] = useState<ItemRecord[]>([]);
+  const [unitOptions, setUnitOptions] = useState<Array<{ id: number; code: string; name: string }>>([{ id: 1, code: 'GMS', name: 'Grams' }]);
+  const [paymentModes, setPaymentModes] = useState<string[]>(['CASH', 'CARD', 'CHEQUE', 'UPI', 'ONLINE', 'OTHER']);
+  const [ledgerBalances, setLedgerBalances] = useState<Record<number, LedgerBalanceResult>>({});
+  const [balanceLoading, setBalanceLoading] = useState<Record<number, boolean>>({});
+
+  // 3. Material Entry (4-Metal Receipt / 5-Metal Paid)
+  const [materialModalOpen, setMaterialModalOpen] = useState(false);
+  const [materialInitialMode, setMaterialInitialMode] = useState<'RECEIPT' | 'PAYMENT'>('RECEIPT');
+  const [materialEntries, setMaterialEntries] = useState<MaterialEntryRow[]>([]);
+  const [materialNarration, setMaterialNarration] = useState('');
+
+  // 4. Receipt (1-Receipt) & Payment Entry Popup (2-Payment)
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [receiptEntries, setReceiptEntries] = useState<PaymentEntryRow[]>([]);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [paymentEntries, setPaymentEntries] = useState<PaymentEntryRow[]>([]);
+
+  // 5. Adjustments (3-Adjust, 6-Gold Bhav, 7-Silver Bhav, 8-Transfer, 9-Balance Adjust, 10-Commission) & Final Amount (F3)
+  const [adjustments, setAdjustments] = useState<VoucherAdjustmentItem[]>([]);
+  const [bhavModalMetal, setBhavModalMetal] = useState<'GOLD' | 'SILVER' | null>(null);
+  const [transferModalCat, setTransferModalCat] = useState<'ADJUST' | 'TRANSFER' | 'BALANCE_ADJUST' | null>(null);
+  const [commissionModalOpen, setCommissionModalOpen] = useState(false);
+  const [finalAmountModalOpen, setFinalAmountModalOpen] = useState(false);
+  const [discountAmount, setDiscountAmount] = useState<number>(0);
+  const [finalCashPaid, setFinalCashPaid] = useState<number>(0);
+  const [finalAccountId, setFinalAccountId] = useState<number>(0);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  const [voucherMeta, setVoucherMeta] = useState<{ account_city?: string; account_mobile?: string; branch_name?: string; branch_phone?: string }>({});
+
+  const [fetchLoading, setFetchLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (seriesRef.current && !seriesRef.current.contains(e.target as Node)) {
+        setSeriesOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const loadLedgerBalance = useCallback(async (ledgerId: number, excludeVid?: number | null) => {
+    if (!ledgerId || ledgerId <= 0) return;
+    setBalanceLoading((prev) => ({ ...prev, [ledgerId]: true }));
+    try {
+      const data = await fetchLedgerBalance(ledgerId, { excludeVoucherId: excludeVid || null });
+      setLedgerBalances((prev) => ({ ...prev, [ledgerId]: data }));
+    } catch {
+      // ignore
+    } finally {
+      setBalanceLoading((prev) => ({ ...prev, [ledgerId]: false }));
+    }
+  }, []);
+
+  useEffect(() => {
+    const loadMasters = async () => {
+      try {
+        const [leds, accsRes, branchList, seriesRes, metaRes, itemsRes] = await Promise.all([
+          fetchLedgerDropdown(),
+          fetch('/api/v1/accounts?limit=200', {
+            headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+          }).then((r) => r.json()).catch(() => []),
+          fetchVoucherBranches(),
+          fetchVoucherSeriesList('PURCHASE'),
+          fetchPurchaseVoucherMeta(),
+          fetchItemsApi({ limit: 500 }).catch(() => ({ items: [] })),
+        ]);
+
+        const accList: Array<any> = Array.isArray(accsRes) ? accsRes : (Array.isArray(accsRes?.data) ? accsRes.data : []);
+        const accByName = new Map<string, any>();
+        accList.forEach((a) => { if (a.name) accByName.set(String(a.name).toLowerCase(), a); });
+
+        const merged: LedgerOption[] = (Array.isArray(leds) ? leds : []).map((l: any) => {
+          const acc = accByName.get(String(l.ledger_name || '').toLowerCase());
+          return {
+            id: Number(l.id),
+            ledger_code: l.ledger_code || '',
+            ledger_name: l.ledger_name || '',
+            group_name: l.group_name || '',
+            account_type: acc?.account_type,
+            mobile: acc?.mobile,
+            city: acc?.city,
+          };
+        });
+
+        setLedgerOptions(merged);
+        setBranches(branchList.length > 0 ? branchList : [{ id: 1, code: 'HO-RAJ', name: 'Rudra Silver Head Office' }]);
+        if (seriesRes.data.length > 0) setSeriesOptions(seriesRes.data);
+        if (metaRes.units.length > 0) setUnitOptions(metaRes.units);
+        if (metaRes.payment_modes.length > 0) setPaymentModes(metaRes.payment_modes);
+        setItemOptions(Array.isArray((itemsRes as any)?.items) ? (itemsRes as any).items : []);
+      } catch {
+        // ignore
+      }
+    };
+    loadMasters();
+  }, []);
+
+  const loadVoucherById = useCallback(async (id: number) => {
+    setFetchLoading(true);
+    setError(null);
+    setSuccessMsg(null);
+    setFieldErrors({});
+    try {
+      const v: any = await fetchAccountingVoucherById(id);
+      setCurrentId(id);
+      setDate(v.voucher_date || new Date().toISOString().slice(0, 10));
+      setCreditDays(Number(v.credit_days || 0));
+      setSeries(v.series || 'PURCHASE M');
+      setBranchId(Number(v.branch_id || 1));
+      setIsFinalVoucher(Boolean(Number(v.is_pdc || 0)));
+      setVoucherNo(Number(v.voucher_no || 0));
+      setVoucherStatus(v.status || 'POSTED');
+      setCommonNarration(v.narration || '');
+      setMaterialNarration(v.material_narration || '');
+      setDiscountAmount(Number(v.discount_amount || 0));
+      setFinalAccountId(Number(v.final_account_id || 0));
+      setFinalCashPaid(0);
+      setPrevId(v.prev_id ? Number(v.prev_id) : null);
+      setNextId(v.next_id ? Number(v.next_id) : null);
+
+      if (Array.isArray(v.adjustments)) {
+        setAdjustments(
+          v.adjustments.map((a: any) => ({
+            adj_category: a.adj_category,
+            txn_side: a.txn_side || 'DR',
+            account_id: Number(a.account_id || 0),
+            account_name: a.account_name || '',
+            related_account_name: a.related_account_name || '',
+            weight: Number(a.weight || 0).toFixed(3),
+            gold_weight: Number(a.gold_weight || 0).toFixed(3),
+            silver_weight: Number(a.silver_weight || 0).toFixed(3),
+            tunch: Number(a.tunch || 0).toFixed(2),
+            second_tunch: Number(a.second_tunch || 0).toFixed(2),
+            rate: Number(a.rate || 0).toFixed(2),
+            comm_on: a.comm_on || '',
+            percentage: Number(a.percentage || 0).toFixed(3),
+            amount: Number(a.amount || 0).toFixed(2),
+            narration: a.narration || '',
+          }))
+        );
+      } else {
+        setAdjustments([]);
+      }
+      setVoucherMeta({
+        account_city: v.account_city || '',
+        account_mobile: v.account_mobile || '',
+        branch_name: v.branch_name || '',
+        branch_phone: v.branch_phone || '',
+      });
+
+      if (Array.isArray(v.items) && v.items.length > 0) {
+        setPurchaseItems(
+          v.items.map((it: any) => ({
+            type: 'P',
+            item_id: Number(it.item_id || 0),
+            item_name: it.item_name || it.item_description || '',
+            remarks: it.remarks || '',
+            pieces: String(it.pieces ?? 1),
+            gross_weight: Number(it.gross_weight || 0).toFixed(3),
+            less_weight: Number(it.less_weight || 0).toFixed(3),
+            net_weight: Number(it.net_weight || 0).toFixed(3),
+            unit: it.unit_code || 'GMS',
+            tunch: Number(it.purity_touch || 0).toFixed(2),
+            wastage: Number(it.wastage_percent || 0).toFixed(2),
+            rate: Number(it.metal_rate_per_gram || 0).toFixed(2),
+            dia_wt: Number(it.diamond_weight || 0).toFixed(3),
+            stn_wt: Number(it.stone_weight || 0).toFixed(3),
+            labour: Number(it.labour_rate || 0).toFixed(2),
+            labour_on: (it.labour_on || 'PER_GRAM_NET') as PurchaseItemRow['labour_on'],
+            other: Number(it.other_amount || 0).toFixed(2),
+            fine_weight: Number(it.fine_weight || 0).toFixed(3),
+            total_amount: Number(it.total_item_amount || 0).toFixed(2),
+          }))
+        );
+      } else {
+        setPurchaseItems([createBlankPurchaseItem()]);
+      }
+
+      if (Array.isArray(v.material_entries)) {
+        setMaterialEntries(
+          v.material_entries.map((m: any) => ({
+            mode: m.entry_kind === 'METAL_PAYMENT' ? 'PAYMENT' : 'RECEIPT',
+            item_id: Number(m.item_id || 0),
+            item_name: m.item_name || m.item_description || '',
+            metal_type: String(m.metal_type || m.category_metal_type || '').toUpperCase().includes('GOLD') ? 'GOLD' : 'SILVER',
+            gross_weight: m.gross_weight !== undefined ? Number(m.gross_weight).toFixed(3) : '',
+            tunch: m.purity_touch !== undefined ? Number(m.purity_touch).toFixed(2) : '',
+            fine_weight: m.fine_weight !== undefined ? Number(m.fine_weight).toFixed(3) : '',
+            rate: m.metal_rate_per_gram !== undefined ? Number(m.metal_rate_per_gram).toFixed(2) : '',
+            amount: m.total_item_amount !== undefined ? Number(m.total_item_amount).toFixed(2) : '',
+            pieces: m.pieces !== undefined ? String(m.pieces) : '0',
+          }))
+        );
+      } else {
+        setMaterialEntries([]);
+      }
+
+      if (Array.isArray(v.payment_entries)) {
+        const mappedPays: PaymentEntryRow[] = v.payment_entries.map((p: any) => ({
+          payment_mode: p.payment_mode || 'CASH',
+          ledger_id: Number(p.ledger_id || 0),
+          ledger_name: p.ledger_name || '',
+          amount: Number(p.amount || 0).toFixed(2),
+          metal_type: (p.metal_type || 'INR') as 'INR' | 'GOLD' | 'SILVER',
+          batch_no: p.batch_no || '',
+          txn_type: p.txn_type || 'PAYMENT',
+          narration: p.narration || '',
+          expiry_date: p.expiry_date || '',
+          approval_code: p.approval_code || '',
+        }));
+        setReceiptEntries(mappedPays.filter((p) => p.txn_type === 'RECEIPT'));
+        setPaymentEntries(mappedPays.filter((p) => p.txn_type !== 'RECEIPT'));
+      } else {
+        setReceiptEntries([]);
+        setPaymentEntries([]);
+      }
+
+      if (Array.isArray(v.entries) && v.entries.length > 0) {
+        const mapped: VoucherRow[] = v.entries.map((e: any) => {
+          const dr = Number(e.debit_amount || 0);
+          const cr = Number(e.credit_amount || 0);
+          return {
+            type: cr > 0 && dr === 0 ? 'Cr' : 'Dr',
+            ledger_id: Number(e.ledger_id),
+            ledger_name: e.ledger_name || '',
+            sub_account: e.sub_account || '',
+            debit_amount: dr > 0 ? dr.toFixed(2) : '',
+            credit_amount: cr > 0 ? cr.toFixed(2) : '',
+            narration: e.narration || '',
+          };
+        });
+        while (mapped.length < 2) mapped.push(createBlankRow('Cr'));
+        setRows(mapped);
+        const ids = Array.from(new Set<number>(mapped.map((r) => r.ledger_id).filter((lid) => lid > 0)));
+        ids.forEach((lid) => { void loadLedgerBalance(lid, id); });
+      } else {
+        setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to load purchase voucher.');
+    } finally {
+      setFetchLoading(false);
+    }
+  }, [loadLedgerBalance]);
+
+  const resetToNew = useCallback(async (preferredSeries?: string) => {
+    setCurrentId(null);
+    setDate(new Date().toISOString().slice(0, 10));
+    setCreditDays(0);
+    setIsFinalVoucher(false);
+    setVoucherStatus('NEW');
+    setCommonNarration('');
+    setMaterialEntries([]);
+    setMaterialNarration('');
+    setReceiptEntries([]);
+    setPaymentEntries([]);
+    setAdjustments([]);
+    setDiscountAmount(0);
+    setFinalCashPaid(0);
+    setFinalAccountId(0);
+    setPurchaseItems([createBlankPurchaseItem()]);
+    setVoucherMeta({});
+    setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
+    setError(null);
+    setFieldErrors({});
+    setNextId(null);
+    try {
+      let targetSeries = (preferredSeries || '').trim().toUpperCase();
+      if (!targetSeries) {
+        const seriesRes = await fetchVoucherSeriesList('PURCHASE');
+        if (seriesRes.data.length > 0) setSeriesOptions(seriesRes.data);
+        targetSeries = seriesRes.default_series || seriesRes.data[0] || 'PURCHASE M';
+      }
+      setSeries(targetSeries);
+      const [nextNo, latestPrev] = await Promise.all([
+        fetchNextVoucherNo('PURCHASE', targetSeries, branchId),
+        fetchAdjacentVoucherId('PURCHASE', 0, 'prev'),
+      ]);
+      setVoucherNo(nextNo);
+      setPrevId(latestPrev);
+    } catch {
+      // ignore
+    }
+  }, [branchId]);
+
+  useEffect(() => {
+    if (initialVoucherId) {
+      void loadVoucherById(initialVoucherId);
+    } else {
+      void resetToNew();
+    }
+  }, [initialVoucherId, loadVoucherById, resetToNew]);
+
+  // F3 shortcut for Final Amount Dialog
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F3') {
+        e.preventDefault();
+        setFinalAmountModalOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const handleSeriesSelectOrChange = async (newSeriesRaw: string, refreshNextNo: boolean) => {
+    const val = newSeriesRaw.toUpperCase();
+    setSeries(val);
+    setFieldErrors((fe) => { const n = { ...fe }; delete n.series; return n; });
+    if (refreshNextNo && !isEdit && val.trim()) {
+      try {
+        const nextNo = await fetchNextVoucherNo('PURCHASE', val.trim(), branchId);
+        setVoucherNo(nextNo);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  // Purchase Item Grid Handlers
+  const addPurchaseItemRow = () => setPurchaseItems((prev) => [...prev, createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')]);
+  const removePurchaseItemRow = (idx: number) => {
+    setPurchaseItems((prev) => (prev.length <= 1 ? [createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')] : prev.filter((_, i) => i !== idx)));
+  };
+  const handlePurchaseItemSelect = (idx: number, itemId: number) => {
+    const item = itemOptions.find((it) => Number(it.id) === itemId);
+    setPurchaseItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        return recalcPurchaseItem({
+          ...row,
+          item_id: itemId,
+          item_name: item?.name || '',
+          tunch: item?.tunch !== undefined && item?.tunch !== null ? Number(item.tunch).toFixed(2) : row.tunch,
+          wastage: item?.default_wastage !== undefined && item?.default_wastage !== null ? Number(item.default_wastage).toFixed(2) : row.wastage,
+          labour: item?.default_labour_rate !== undefined && item?.default_labour_rate !== null ? Number(item.default_labour_rate).toFixed(2) : row.labour,
+        });
+      })
+    );
+  };
+  const handlePurchaseItemField = (idx: number, field: keyof PurchaseItemRow, val: string) => {
+    const numericFields = ['pieces', 'gross_weight', 'less_weight', 'tunch', 'wastage', 'rate', 'dia_wt', 'stn_wt', 'labour', 'other', 'fine_weight', 'total_amount'];
+    if (numericFields.includes(field) && val !== '' && !/^\d*\.?\d{0,3}$/.test(val)) return;
+    setPurchaseItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const updated = { ...row, [field]: val };
+        if (field === 'total_amount' || field === 'fine_weight') return updated;
+        return recalcPurchaseItem(updated);
+      })
+    );
+  };
+
+  // Accounting Grid Handlers
+  const addRow = () => setRows((prev) => [...prev, createBlankRow('Cr')]);
+  const removeRow = (index: number) => { if (rows.length > 2) setRows((prev) => prev.filter((_, idx) => idx !== index)); };
+  const updateRowField = (index: number, key: keyof VoucherRow, value: any) => {
+    setRows((prev) => prev.map((r, idx) => (idx === index ? { ...r, [key]: value } : r)));
+  };
+  const handleTypeChange = (index: number, newType: 'Dr' | 'Cr') => {
+    setRows((prev) =>
+      prev.map((r, idx) => {
+        if (idx !== index) return r;
+        const amt = newType === 'Dr' ? r.credit_amount || r.debit_amount : r.debit_amount || r.credit_amount;
+        return { ...r, type: newType, debit_amount: newType === 'Dr' ? amt : '', credit_amount: newType === 'Cr' ? amt : '' };
+      })
+    );
+  };
+  const handlePartyChange = (index: number, ledgerId: number) => {
+    const opt = ledgerOptions.find((o) => o.id === ledgerId);
+    setRows((prev) => prev.map((r, idx) => (idx === index ? { ...r, ledger_id: ledgerId, ledger_name: opt?.ledger_name || '' } : r)));
+    setActiveRowIndex(index);
+    if (ledgerId > 0) void loadLedgerBalance(ledgerId, isEdit ? currentId : null);
+  };
+  const handleAmountChange = (index: number, side: 'debit' | 'credit', val: string) => {
+    if (val !== '' && !/^\d*\.?\d{0,2}$/.test(val)) return;
+    setRows((prev) =>
+      prev.map((r, idx) => {
+        if (idx !== index) return r;
+        if (side === 'debit') return { ...r, type: 'Dr', debit_amount: val, credit_amount: '' };
+        return { ...r, type: 'Cr', credit_amount: val, debit_amount: '' };
+      })
+    );
+  };
+
+  // Totals & Balance Integration
+  const itemPiecesTotal = purchaseItems.reduce((s, r) => s + (parseInt(r.pieces || '0', 10) || 0), 0);
+  const itemGrossTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
+  const itemNetTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.net_weight) || 0), 0);
+  const itemDiaTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.dia_wt) || 0), 0);
+  const itemStnTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.stn_wt) || 0), 0);
+  const itemLabourTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.labour) || 0), 0);
+  const itemOtherTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.other) || 0), 0);
+  const itemFineTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
+  const itemAmountTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0);
+  const itemMetalValueTotal = Math.max(0, itemAmountTotal - itemLabourTotal - itemOtherTotal);
+
+  const itemGoldGross = purchaseItems
+    .filter((r) => {
+      const it = itemOptions.find((o) => Number(o.id) === r.item_id);
+      return String((it as any)?.metal_type || r.item_name || '').toUpperCase().includes('GOLD');
+    })
+    .reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
+  const itemSilverGross = Math.max(0, itemGrossTotal - itemGoldGross);
+
+  const adjustmentsNetAmount = adjustments.reduce((s, a) => {
+    const amt = parseFloat(a.amount) || 0;
+    if (a.adj_category === 'ADJUST' && a.txn_side === 'CR') return s - amt;
+    return s + amt;
+  }, 0);
+
+  const materialNetGold = materialEntries.filter((m) => m.metal_type === 'GOLD').reduce((s, m) => s + (m.mode === 'RECEIPT' ? 1 : -1) * (parseFloat(m.fine_weight) || 0), 0);
+  const materialNetSilver = materialEntries.filter((m) => m.metal_type === 'SILVER').reduce((s, m) => s + (m.mode === 'RECEIPT' ? 1 : -1) * (parseFloat(m.fine_weight) || 0), 0);
+  const totalReceipt = receiptEntries.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
+  const totalPaid = paymentEntries.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0);
+
+  const totalDr = rows.reduce((sum, r) => sum + (parseFloat(r.debit_amount) || 0), 0);
+  const totalCr = rows.reduce((sum, r) => sum + (parseFloat(r.credit_amount) || 0), 0);
+  const grossVoucherTotal = totalDr > 0 ? totalDr : itemAmountTotal;
+  const billTotalAfterDiscount = Math.max(0, grossVoucherTotal - discountAmount + adjustmentsNetAmount);
+  const effectiveVoucherTotal = billTotalAfterDiscount;
+  const outstandingBalance = Math.max(0, effectiveVoucherTotal - totalPaid - finalCashPaid + totalReceipt);
+  const difference = Math.abs(totalDr - totalCr);
+  const isBalanced = difference < 0.01 && totalDr > 0;
+
+  const activeLedgerId = rows[activeRowIndex]?.ledger_id || rows.find((r) => r.ledger_id > 0)?.ledger_id || 0;
+  const activeLedger = ledgerOptions.find((l) => l.id === activeLedgerId);
+  const activeBalance = activeLedgerId > 0 ? ledgerBalances[activeLedgerId] : undefined;
+
+  const syncAccountingFromItemsAndPayments = (nextItemsTotal: number, nextPayments: PaymentEntryRow[], nextReceipts: PaymentEntryRow[] = receiptEntries) => {
+    if (nextItemsTotal <= 0) return;
+    setRows((prev) => {
+      const drRow = prev.find((r) => r.type === 'Dr') || createBlankRow('Dr');
+      const crRow = prev.find((r) => r.type === 'Cr') || createBlankRow('Cr');
+      const base: VoucherRow[] = [
+        { ...drRow, type: 'Dr', debit_amount: nextItemsTotal.toFixed(2), credit_amount: '' },
+        { ...crRow, type: 'Cr', credit_amount: nextItemsTotal.toFixed(2), debit_amount: '' },
+      ];
+      nextPayments.forEach((p) => {
+        const amt = parseFloat(p.amount) || 0;
+        if (amt > 0 && p.ledger_id > 0 && crRow.ledger_id > 0) {
+          base.push({
+            type: 'Dr',
+            ledger_id: crRow.ledger_id,
+            ledger_name: crRow.ledger_name,
+            sub_account: '',
+            debit_amount: amt.toFixed(2),
+            credit_amount: '',
+            narration: p.narration || `Payment (${p.payment_mode})`,
+          });
+          base.push({
+            type: 'Cr',
+            ledger_id: p.ledger_id,
+            ledger_name: p.ledger_name,
+            sub_account: '',
+            debit_amount: '',
+            credit_amount: amt.toFixed(2),
+            narration: p.narration || `Payment (${p.payment_mode})`,
+          });
+        }
+      });
+      nextReceipts.forEach((rc) => {
+        const amt = parseFloat(rc.amount) || 0;
+        if (amt > 0 && rc.ledger_id > 0 && crRow.ledger_id > 0) {
+          base.push({
+            type: 'Dr',
+            ledger_id: rc.ledger_id,
+            ledger_name: rc.ledger_name,
+            sub_account: '',
+            debit_amount: amt.toFixed(2),
+            credit_amount: '',
+            narration: rc.narration || `Receipt (${rc.payment_mode})`,
+          });
+          base.push({
+            type: 'Cr',
+            ledger_id: crRow.ledger_id,
+            ledger_name: crRow.ledger_name,
+            sub_account: '',
+            debit_amount: '',
+            credit_amount: amt.toFixed(2),
+            narration: rc.narration || `Receipt (${rc.payment_mode})`,
+          });
+        }
+      });
+      return base;
+    });
+  };
+
+  const validate = (): boolean => {
+    const errs: Record<string, string> = {};
+    if (!date) errs.date = 'This field is required.';
+    if (!series.trim()) errs.series = 'This field is required.';
+    if (!voucherNo || voucherNo <= 0) errs.voucherNo = 'Bill No. must be greater than zero.';
+
+    const populated = rows.filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0));
+    if (populated.length < 2) errs.rows = 'At least 1 Debit row and 1 Credit row with valid accounts and amounts are required.';
+    else if (totalDr <= 0 || totalCr <= 0) errs.rows = 'Total Debit and Total Credit must be greater than zero.';
+    else if (!isBalanced) errs.rows = `Debit (₹${totalDr.toFixed(2)}) must equal Credit (₹${totalCr.toFixed(2)}). Difference: ₹${difference.toFixed(2)}`;
+
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      focusFirstError();
+      return false;
+    }
+    return true;
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setError(null);
+    setSuccessMsg(null);
+    if (!validate()) return;
+
+    setSaving(true);
+    try {
+      const validEntries = rows
+        .filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0))
+        .map((r) => ({
+          ledger_id: r.ledger_id,
+          sub_account: r.sub_account.trim() || null,
+          debit_amount: parseFloat(r.debit_amount) || 0,
+          credit_amount: parseFloat(r.credit_amount) || 0,
+          narration: r.narration.trim() || commonNarration.trim() || '',
+        }));
+
+      const validPurchaseItems = purchaseItems
+        .filter((it) => it.item_id > 0)
+        .map((it) => ({
+          type: it.type,
+          item_id: it.item_id,
+          remarks: it.remarks.trim(),
+          pieces: parseInt(it.pieces || '1', 10) || 1,
+          gross_weight: parseFloat(it.gross_weight) || 0,
+          less_weight: parseFloat(it.less_weight) || 0,
+          unit: it.unit,
+          tunch: parseFloat(it.tunch) || 0,
+          wastage: parseFloat(it.wastage) || 0,
+          rate: parseFloat(it.rate) || 0,
+          dia_wt: parseFloat(it.dia_wt) || 0,
+          stn_wt: parseFloat(it.stn_wt) || 0,
+          labour: parseFloat(it.labour) || 0,
+          labour_on: it.labour_on,
+          other: parseFloat(it.other) || 0,
+          fine_weight: parseFloat(it.fine_weight) || 0,
+          total_amount: parseFloat(it.total_amount) || 0,
+        }));
+
+      const trimmedSeries = series.trim().toUpperCase();
+      const payload: any = {
+        voucher_type: 'PURCHASE',
+        voucher_date: date,
+        series: trimmedSeries,
+        voucher_no: voucherNo,
+        branch_id: branchId,
+        is_pdc: isFinalVoucher ? 1 : 0,
+        credit_days: creditDays,
+        gross_amount: Number(grossVoucherTotal.toFixed(2)),
+        discount_amount: Number(discountAmount.toFixed(2)),
+        adjustment_amount: Number(adjustmentsNetAmount.toFixed(2)),
+        final_account_id: finalAccountId || null,
+        amount: Number(effectiveVoucherTotal.toFixed(2)),
+        net_amount: Number(effectiveVoucherTotal.toFixed(2)),
+        narration: commonNarration.trim(),
+        material_narration: materialNarration.trim() || null,
+        purchase_items: validPurchaseItems,
+        adjustments: adjustments.map((a) => ({
+          adj_category: a.adj_category,
+          txn_side: a.txn_side || 'DR',
+          account_id: a.account_id || null,
+          account_name: a.account_name || '',
+          related_account_name: a.related_account_name || '',
+          weight: parseFloat(a.weight) || 0,
+          gold_weight: parseFloat(a.gold_weight) || 0,
+          silver_weight: parseFloat(a.silver_weight) || 0,
+          tunch: parseFloat(a.tunch) || 0,
+          second_tunch: parseFloat(a.second_tunch) || 0,
+          rate: parseFloat(a.rate) || 0,
+          comm_on: a.comm_on || '',
+          percentage: parseFloat(a.percentage) || 0,
+          amount: parseFloat(a.amount) || 0,
+          narration: a.narration || '',
+        })),
+        material_entries: materialEntries.map((m) => ({
+          mode: m.mode,
+          item_id: m.item_id,
+          metal_type: m.metal_type,
+          gross_weight: parseFloat(m.gross_weight) || 0,
+          tunch: parseFloat(m.tunch) || 0,
+          fine_weight: parseFloat(m.fine_weight) || 0,
+          rate: parseFloat(m.rate) || 0,
+          amount: parseFloat(m.amount) || 0,
+          pieces: parseInt(m.pieces || '0', 10) || 0,
+        })),
+        payment_entries: [...paymentEntries, ...receiptEntries].map((p) => ({
+          payment_mode: p.payment_mode,
+          ledger_id: p.ledger_id,
+          amount: parseFloat(p.amount) || 0,
+          metal_type: p.metal_type,
+          batch_no: p.batch_no.trim(),
+          txn_type: p.txn_type,
+          narration: p.narration.trim(),
+          expiry_date: p.expiry_date || null,
+          approval_code: p.approval_code.trim(),
+        })),
+        entries: validEntries,
+      };
+
+      if (!seriesOptions.includes(trimmedSeries)) {
+        setSeriesOptions((prev) => [...prev, trimmedSeries]);
+      }
+
+      if (isEdit && currentId) {
+        await updateAccountingVoucher(currentId, payload);
+        const msg = `Purchase Voucher ${trimmedSeries}/${voucherNo} updated successfully!`;
+        setSuccessMsg(msg);
+        notify.success(msg);
+        await loadVoucherById(currentId);
+      } else {
+        const res: any = await createAccountingVoucher(payload);
+        const createdId = Number(res.voucher_id);
+        const createdNo = Number(res.voucher_no || voucherNo);
+        const msg = `Purchase Voucher ${trimmedSeries}/${createdNo} saved successfully!`;
+        setSuccessMsg(msg);
+        notify.success(msg);
+        if (createdId > 0) await loadVoucherById(createdId);
+      }
+    } catch (err: any) {
+      const msg = err.message || 'Failed to save purchase voucher.';
+      setError(msg);
+      notify.error(err, msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!currentId || saving) return;
+    const result = await Swal.fire({
+      title: 'Delete Purchase Voucher?',
+      text: `Cancel Purchase ${series}/${voucherNo}? All corresponding ledger postings will be reversed.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#e11d48',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Yes, Delete',
+      cancelButtonText: 'Cancel',
+    });
+    if (!result.isConfirmed) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await deleteAccountingVoucher(currentId);
+      Swal.fire({ icon: 'success', title: 'Deleted!', text: `Purchase ${series}/${voucherNo} deleted and ledger postings reversed.`, timer: 1600, showConfirmButton: false });
+      const fallbackId = prevId || nextId;
+      if (fallbackId) await loadVoucherById(fallbackId);
+      else await resetToNew(series);
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete purchase voucher.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleNavigate = async (direction: 'prev' | 'next') => {
+    if (fetchLoading || saving) return;
+    const targetId = direction === 'prev' ? prevId : nextId;
+    if (targetId) { await loadVoucherById(targetId); return; }
+    const fetchedId = await fetchAdjacentVoucherId('PURCHASE', currentId || 0, direction);
+    if (fetchedId) await loadVoucherById(fetchedId);
+  };
+
+  const handleCancelInvoice = async () => {
+    if (!currentId || saving || voucherStatus === 'CANCELLED') return;
+    const confirmed = await confirmDelete(
+      'Cancel Purchase Invoice?',
+      `Mark Purchase ${series}/${voucherNo} as CANCELLED and reverse all ledger & inventory postings?`
+    );
+    if (!confirmed) return;
+    setSaving(true);
+    try {
+      await cancelAccountingVoucherInvoice(currentId);
+      notify.success(`Purchase ${series}/${voucherNo} cancelled successfully.`);
+      await loadVoucherById(currentId);
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to cancel purchase invoice.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportItems = () => {
+    const active = purchaseItems.filter((it) => it.item_id > 0);
+    if (active.length === 0) {
+      notify.warning('No purchase items to export.');
+      return;
+    }
+    const headers = ['Type', 'Item Name', 'Remarks', 'Pc', 'Gr.Wt.', 'Less', 'Net.Wt.', 'Unit', 'Tunch', 'Wstg', 'Rate', 'Dia.Wt.', 'Stn.Wt.', 'Labour', 'On', 'Other', 'Fine', 'Total'];
+    const csvRows = [
+      headers.join(','),
+      ...active.map((it) =>
+        [
+          it.type,
+          `"${(it.item_name || '').replace(/"/g, '""')}"`,
+          `"${(it.remarks || '').replace(/"/g, '""')}"`,
+          it.pieces,
+          it.gross_weight,
+          it.less_weight,
+          it.net_weight,
+          it.unit,
+          it.tunch,
+          it.wastage,
+          it.rate,
+          it.dia_wt,
+          it.stn_wt,
+          it.labour,
+          it.labour_on,
+          it.other,
+          it.fine_weight,
+          it.total_amount,
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `purchase-${(series || 'PUR').replace(/\s+/g, '_')}-${voucherNo || 'new'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    notify.success(`Exported ${active.length} item(s) to CSV.`);
+  };
+
+  const handleImportItems = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2) {
+        notify.warning('CSV file must have a header row and at least one data row.');
+        return;
+      }
+      const imported: PurchaseItemRow[] = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+        if (cols.length < 5) continue;
+        const matchedItem = itemOptions.find((o) => o.name.toLowerCase() === (cols[1] || '').toLowerCase());
+        if (!matchedItem) continue;
+        const row: PurchaseItemRow = {
+          type: 'P',
+          item_id: Number(matchedItem.id),
+          item_name: matchedItem.name,
+          remarks: cols[2] || '',
+          pieces: cols[3] || '1',
+          gross_weight: cols[4] || '',
+          less_weight: cols[5] || '',
+          net_weight: cols[6] || '',
+          unit: (cols[7] as PurchaseItemRow['unit']) || 'Gram',
+          tunch: cols[8] || '',
+          wastage: cols[9] || '',
+          rate: cols[10] || '',
+          dia_wt: cols[11] || '',
+          stn_wt: cols[12] || '',
+          labour: cols[13] || '',
+          labour_on: (cols[14] as PurchaseItemRow['labour_on']) || 'Pcs',
+          other: cols[15] || '',
+          fine_weight: cols[16] || '',
+          total_amount: cols[17] || '',
+        };
+        imported.push(recalcPurchaseItem(row));
+      }
+      if (imported.length === 0) {
+        notify.warning('No matching items found in CSV. Ensure Item Name matches Item Master.');
+        return;
+      }
+      setPurchaseItems((prev) => {
+        const existing = prev.filter((p) => p.item_id > 0);
+        const merged = [...existing, ...imported];
+        const nextTotal = merged.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0);
+        syncAccountingFromItemsAndPayments(nextTotal, paymentEntries, receiptEntries);
+        return merged;
+      });
+      notify.success(`Imported ${imported.length} purchase item(s).`);
+    } catch (err: any) {
+      notify.error(err, 'Failed to import CSV.');
+    }
+  };
+
+  const handlePrint = () => {
+    const supplierRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0) || rows.find((r) => r.ledger_id > 0);
+    const supplierOpt = supplierRow ? ledgerOptions.find((l) => l.id === supplierRow.ledger_id) : undefined;
+    const supplierBal = supplierRow?.ledger_id ? ledgerBalances[supplierRow.ledger_id] : undefined;
+    const currentBranch = branches.find((b) => b.id === branchId);
+
+    const activeItems = purchaseItems.filter((it) => it.item_id > 0);
+    const printItems =
+      activeItems.length > 0
+        ? activeItems.map((it) => ({
+          description: `${it.item_name}${it.remarks ? ` - ${it.remarks}` : ''}`,
+          stamp: it.type || '—',
+          gross_weight: parseFloat(it.gross_weight) || 0,
+          less_weight: parseFloat(it.less_weight) || 0,
+          net_weight: parseFloat(it.net_weight) || 0,
+          tunch: parseFloat(it.tunch) || 0,
+          wastage: parseFloat(it.wastage) || 0,
+          pieces: parseInt(it.pieces || '0', 10) || 0,
+          labour: parseFloat(it.labour) || 0,
+          silver: parseFloat(it.fine_weight) || 0,
+          amount: parseFloat(it.total_amount) || 0,
+        }))
+        : materialEntries.length > 0
+          ? materialEntries.map((m) => ({
+            description: `${m.item_name || 'Metal'} (${m.mode === 'RECEIPT' ? 'Receipt' : 'Paid'})`,
+            stamp: m.metal_type,
+            gross_weight: parseFloat(m.gross_weight) || 0,
+            less_weight: 0,
+            net_weight: parseFloat(m.gross_weight) || 0,
+            tunch: parseFloat(m.tunch) || 0,
+            wastage: 0,
+            pieces: parseInt(m.pieces || '0', 10) || 0,
+            labour: 0,
+            silver: parseFloat(m.fine_weight) || 0,
+            amount: parseFloat(m.amount) || 0,
+          }))
+          : rows
+            .filter((r) => r.ledger_id > 0 && (parseFloat(r.debit_amount) || 0) > 0)
+            .map((r) => ({
+              description: r.sub_account ? `${r.ledger_name} (${r.sub_account})` : r.ledger_name,
+              stamp: '—',
+              gross_weight: 0,
+              less_weight: 0,
+              net_weight: 0,
+              tunch: 0,
+              wastage: 0,
+              pieces: 0,
+              labour: 0,
+              silver: 0,
+              amount: parseFloat(r.debit_amount) || 0,
+            }));
+
+    const prevBal = Number(supplierBal?.balance || 0);
+    const prevType = supplierBal?.balance_type || 'CR';
+    const signedPrev = prevType === 'DR' ? prevBal : -prevBal;
+    const signedClosing = signedPrev - effectiveVoucherTotal + totalPaid;
+
+    printPurchaseVoucherPdf({
+      company_name: 'RUDRA SILVER ORNAMENTS',
+      company_phone: voucherMeta.branch_phone || currentBranch?.phone || '9876543210',
+      supplier_name: supplierOpt?.ledger_name || supplierRow?.ledger_name || '—',
+      supplier_city: voucherMeta.account_city || supplierOpt?.city || '',
+      supplier_phone: voucherMeta.account_mobile || supplierOpt?.mobile || '',
+      voucher_no: voucherNo || 'NEW',
+      series: series || 'PURCHASE M',
+      voucher_date: date,
+      narration: commonNarration || materialNarration,
+      items: printItems,
+      ledger_balance: {
+        opening_or_prev: prevBal,
+        opening_type: prevType,
+        current_amount: effectiveVoucherTotal,
+        closing_balance: Math.abs(signedClosing),
+        closing_type: signedClosing >= 0 ? 'DR' : 'CR',
+        fine_gold: (supplierBal?.fine_gold || 0) + materialNetGold,
+        fine_silver: (supplierBal?.fine_silver || 0) + materialNetSilver,
+      },
+    });
+  };
+
+  if (fetchLoading) {
+    return (
+      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#080a0d] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#080a0d] p-4 md:p-6">
+      <div className="max-w-[1400px] mx-auto space-y-4">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={onBack}
+              className="p-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              title="Back to Vouchers">
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div>
+              <h1 className="text-xl font-bold text-indigo-600 dark:text-indigo-400">Purchase Voucher</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Purchase items, material receipt/paid, payment splits &amp; ledger posting</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 text-xs font-bold text-indigo-700 dark:text-indigo-400 font-mono">
+              {series || 'PURCHASE M'}/{voucherNo}
+            </span>
+            <span className={`px-2.5 py-1 rounded-xl text-[11px] font-bold ${voucherStatus === 'NEW' ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+              : voucherStatus === 'CANCELLED' ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+              }`}>{voucherStatus}</span>
+          </div>
+        </div>
+
+        <form onSubmit={handleSave} noValidate className="space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" /><span>{error}</span>
+            </div>
+          )}
+          {successMsg && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" /><span>{successMsg}</span>
+            </div>
+          )}
+
+          {/* Header Card */}
+          <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-start">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Date <span className="text-rose-500">*</span></label>
+                <input type="date" value={date} onChange={(e) => { setDate(e.target.value); setFieldErrors((fe) => { const n = { ...fe }; delete n.date; return n; }); }}
+                  className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${fieldErrors.date ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'}`} />
+                {fieldErrors.date && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.date}</p>}
+              </div>
+
+              <div ref={seriesRef} className="relative">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Series <span className="text-rose-500">*</span></label>
+                <div className="relative flex items-center">
+                  <input
+                    type="text"
+                    value={series}
+                    maxLength={20}
+                    onFocus={() => setSeriesOpen(true)}
+                    onChange={(e) => { void handleSeriesSelectOrChange(e.target.value, false); }}
+                    onBlur={() => { if (!isEdit && series.trim()) void handleSeriesSelectOrChange(series.trim(), true); }}
+                    placeholder="PURCHASE M"
+                    className={`w-full pl-3 pr-8 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${fieldErrors.series ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'}`}
+                  />
+                  <button type="button" onClick={() => setSeriesOpen((prev) => !prev)} className="absolute right-2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" title="Select Series">
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {seriesOpen && seriesOptions.length > 0 && (
+                  <div className="absolute left-0 top-full mt-1 z-50 w-full bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden max-h-48 overflow-y-auto">
+                    {seriesOptions.map((opt) => (
+                      <button key={opt} type="button" onMouseDown={(e) => { e.preventDefault(); setSeriesOpen(false); void handleSeriesSelectOrChange(opt, true); }}
+                        className={`w-full px-3 py-2 text-left text-xs font-mono hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition flex items-center justify-between ${opt === series ? 'bg-indigo-50/80 dark:bg-indigo-500/15 font-bold text-indigo-700 dark:text-indigo-300' : 'text-slate-700 dark:text-slate-200'
+                          }`}>
+                        <span>{opt}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {fieldErrors.series && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.series}</p>}
+              </div>
+
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Bill No.</label>
+                <input type="number" min={1} value={voucherNo || ''}
+                  onChange={(e) => { setVoucherNo(Math.max(0, parseInt(e.target.value || '0', 10))); setFieldErrors((fe) => { const n = { ...fe }; delete n.voucherNo; return n; }); }}
+                  className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${fieldErrors.voucherNo ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'}`} />
+                {fieldErrors.voucherNo && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.voucherNo}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Credit Days</label>
+                <input type="number" min={0} value={creditDays || ''}
+                  onChange={(e) => setCreditDays(Math.max(0, parseInt(e.target.value || '0', 10)))}
+                  placeholder="0"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              </div>
+
+            </div>
+
+            {(() => {
+              const supRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0);
+              const supOpt = supRow ? ledgerOptions.find((l) => l.id === supRow.ledger_id) : undefined;
+              if (!supOpt) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span><strong className="text-slate-700 dark:text-slate-200">Supplier:</strong> {supOpt.ledger_name}</span>
+                  {(voucherMeta.account_city || supOpt.city) && <span><strong className="text-slate-700 dark:text-slate-200">City:</strong> {voucherMeta.account_city || supOpt.city}</span>}
+                  {(voucherMeta.account_mobile || supOpt.mobile) && <span><strong className="text-slate-700 dark:text-slate-200">Phone:</strong> {voucherMeta.account_mobile || supOpt.mobile}</span>}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* 1. Purchase Item Entry Grid */}
+          <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-xl shadow-sm overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-white/5 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#12161f]">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">Purchase Item Entry</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Itemized metal, weight, tunch, wastage, labour &amp; total calculation</p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {itemAmountTotal > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => syncAccountingFromItemsAndPayments(itemAmountTotal, paymentEntries)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold border border-emerald-200 dark:border-emerald-500/20 hover:bg-emerald-100 transition-colors cursor-pointer"
+                  >
+                    Sync ₹{itemAmountTotal.toFixed(2)} to Accounts
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={addPurchaseItemRow}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Item
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1620px] border-collapse text-xs">
+                <thead className="bg-slate-50/90 dark:bg-white/[0.04] border-b border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300">
+                  <tr>
+                    <th className="px-2 py-2.5 text-left font-semibold min-w-[68px]">Type</th>
+                    <th className="px-2 py-2.5 text-left font-semibold min-w-[200px]">Item Name</th>
+                    <th className="px-2 py-2.5 text-left font-semibold min-w-[150px]">Remarks</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[64px]">Pc</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[92px]">Gr.Wt.</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[84px]">Less</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[92px]">Net.Wt.</th>
+                    <th className="px-2 py-2.5 text-left font-semibold min-w-[82px]">Unit</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[78px]">Tunch</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[78px]">Wstg</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[92px]">Rate</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[84px]">Dia.Wt.</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[84px]">Stn.Wt.</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[88px]">Labour</th>
+                    <th className="px-2 py-2.5 text-left font-semibold min-w-[100px]">On</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[84px]">Other</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[92px]">Fine</th>
+                    <th className="px-2 py-2.5 text-right font-semibold min-w-[108px]">Total</th>
+                    <th className="px-2 py-2.5 min-w-[44px]"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04]">
+                  {purchaseItems.map((it, idx) => (
+                    <tr key={idx} className="hover:bg-blue-50/30 dark:hover:bg-white/[0.02] transition-colors">
+                      <td className="px-1.5 py-2">
+                        <select value={it.type || 'P'} onChange={(e) => handlePurchaseItemField(idx, 'type', e.target.value)}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                          <option value="P">P</option>
+                        </select>
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <select value={it.item_id} onChange={(e) => handlePurchaseItemSelect(idx, Number(e.target.value))}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                          <option value={0}>-- Select Item --</option>
+                          {itemOptions.map((opt) => <option key={opt.id} value={opt.id}>{opt.name}</option>)}
+                        </select>
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.remarks} onChange={(e) => handlePurchaseItemField(idx, 'remarks', e.target.value)} placeholder="Remarks"
+                          className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.pieces} onChange={(e) => handlePurchaseItemField(idx, 'pieces', e.target.value)}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.gross_weight} onChange={(e) => handlePurchaseItemField(idx, 'gross_weight', e.target.value)} placeholder="0.000"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.less_weight} onChange={(e) => handlePurchaseItemField(idx, 'less_weight', e.target.value)} placeholder="0.000"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" readOnly value={it.net_weight}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/[0.04] text-right font-mono text-xs text-slate-700 dark:text-slate-200" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <select value={it.unit} onChange={(e) => handlePurchaseItemField(idx, 'unit', e.target.value)}
+                          className="w-full h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                          {unitOptions.map((u) => <option key={u.id} value={u.code}>{u.code}</option>)}
+                        </select>
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.tunch} onChange={(e) => handlePurchaseItemField(idx, 'tunch', e.target.value)} placeholder="0.00"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.wastage} onChange={(e) => handlePurchaseItemField(idx, 'wastage', e.target.value)} placeholder="0.00"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.rate} onChange={(e) => handlePurchaseItemField(idx, 'rate', e.target.value)} placeholder="0.00"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.dia_wt} onChange={(e) => handlePurchaseItemField(idx, 'dia_wt', e.target.value)} placeholder="0.000"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.stn_wt} onChange={(e) => handlePurchaseItemField(idx, 'stn_wt', e.target.value)} placeholder="0.000"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.labour} onChange={(e) => handlePurchaseItemField(idx, 'labour', e.target.value)} placeholder="0.00"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <select value={it.labour_on} onChange={(e) => handlePurchaseItemField(idx, 'labour_on', e.target.value)}
+                          className="w-full h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                          <option value="PER_GRAM_NET">Net Wt</option>
+                          <option value="PER_GRAM_GROSS">Gr Wt</option>
+                          <option value="PER_PIECE">Per Pc</option>
+                          <option value="PERCENTAGE">%</option>
+                        </select>
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.other} onChange={(e) => handlePurchaseItemField(idx, 'other', e.target.value)} placeholder="0.00"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.fine_weight} onChange={(e) => handlePurchaseItemField(idx, 'fine_weight', e.target.value)}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/[0.04] text-right font-mono text-xs font-semibold text-slate-900 dark:text-slate-100" />
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <input type="text" value={it.total_amount} onChange={(e) => handlePurchaseItemField(idx, 'total_amount', e.target.value)}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/[0.04] text-right font-mono text-xs font-bold text-blue-700 dark:text-blue-300" />
+                      </td>
+                      <td className="px-1.5 py-2 text-center">
+                        <button type="button" onClick={() => removePurchaseItemRow(idx)} title="Delete Row"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-50/90 dark:bg-white/[0.04] border-t-2 border-slate-200 dark:border-white/10 font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <tr>
+                    <td colSpan={3} className="px-3 py-2.5 text-right font-sans font-bold tracking-wide text-slate-600 dark:text-slate-300">ITEM TOTALS</td>
+                    <td className="px-2 py-2.5 text-right">{itemPiecesTotal}</td>
+                    <td className="px-2 py-2.5 text-right">{itemGrossTotal.toFixed(3)}</td>
+                    <td></td>
+                    <td className="px-2 py-2.5 text-right">{itemNetTotal.toFixed(3)}</td>
+                    <td colSpan={9}></td>
+                    <td className="px-2 py-2.5 text-right">{itemFineTotal.toFixed(3)}</td>
+                    <td className="px-2 py-2.5 text-right font-bold text-blue-700 dark:text-blue-300">₹{itemAmountTotal.toFixed(2)}</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+
+          {/* 3. Voucher Balance, Live Account Balance & Narration */}
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div className="lg:col-span-2 bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Purchase Summary &amp; Totals</div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px]">
+                <div className="flex justify-between"><span className="text-slate-500">Fine:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemFineTotal.toFixed(3)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">T-G.W.-G:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemGoldGross.toFixed(3)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">T-G.W.-S:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemSilverGross.toFixed(3)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">T-Dia.Wt.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemDiaTotal.toFixed(3)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">T-Stn.Wt.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemStnTotal.toFixed(3)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">No. (Pc):</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemPiecesTotal}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">T-Lbr.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemLabourTotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">T-M/Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemMetalValueTotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Rows:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{purchaseItems.filter((it) => it.item_id > 0).length}</span></div>
+              </div>
+              <div className="border-t border-slate-100 dark:border-white/5 mt-2.5 pt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-xs">
+                <div className="flex justify-between"><span className="text-slate-500">Total Purchase:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{grossVoucherTotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Previous Bal.:</span><span className="font-mono font-bold text-slate-700 dark:text-slate-200">₹{Number(activeBalance?.balance ?? 0).toFixed(2)} {activeBalance?.balance_type || 'CR'}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Bill Total:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{effectiveVoucherTotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Discount:</span><span className="font-mono font-bold text-rose-600 dark:text-rose-400">₹{discountAmount.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Adjustments:</span><span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">₹{adjustmentsNetAmount.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Paid:</span><span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">₹{(totalPaid + finalCashPaid).toFixed(2)}</span></div>
+                <div className="flex justify-between sm:col-span-2"><span className="font-semibold text-slate-600 dark:text-slate-300">Net Balance:</span><span className="font-mono font-bold text-amber-600 dark:text-amber-400">₹{outstandingBalance.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Bill+Tax Amt:</span><span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">₹{effectiveVoucherTotal.toFixed(2)}</span></div>
+              </div>
+              {(materialNetGold !== 0 || materialNetSilver !== 0) && (
+                <div className="text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 dark:border-white/5 mt-1.5">
+                  Metal Net: Gold {materialNetGold.toFixed(3)}g • Silver {materialNetSilver.toFixed(3)}g
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Current Account Balance</div>
+              {activeLedgerId > 0 ? (
+                balanceLoading[activeLedgerId] ? (
+                  <div className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading balance...</div>
+                ) : (
+                  <div className="space-y-1">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{activeLedger?.ledger_name || 'Selected Account'}</div>
+                    <div className="text-base font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                      ₹{Number(activeBalance?.balance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                      <span className="text-xs font-bold">{activeBalance?.balance_type || 'DR'}</span>
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="text-xs text-slate-400">Select a row account to view its live ledger balance</div>
+              )}
+            </div>
+
+            <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Narration / Remarks</label>
+              <textarea rows={4} value={commonNarration} onChange={(e) => setCommonNarration(e.target.value)}
+                placeholder="Enter common purchase voucher narration..."
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none" />
+            </div>
+          </div>
+
+          {/* Action Toolbar */}
+          <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-3.5 shadow-sm space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-100 dark:border-white/5">
+              <button type="button" onClick={() => setReceiptModalOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-500/10 border border-teal-200 dark:border-teal-500/20 text-teal-700 dark:text-teal-400 text-xs font-semibold hover:bg-teal-100 cursor-pointer">
+                <CreditCard className="w-3.5 h-3.5" /> 1-Receipt
+                {receiptEntries.length > 0 && <span className="px-1.5 rounded-full bg-teal-600 text-white text-[10px]">{receiptEntries.length}</span>}
+              </button>
+
+              <button type="button" onClick={() => setPaymentModalOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/20 text-sky-700 dark:text-sky-400 text-xs font-semibold hover:bg-sky-100 cursor-pointer">
+                <CreditCard className="w-3.5 h-3.5" /> 2-Payment
+                {paymentEntries.length > 0 && <span className="px-1.5 rounded-full bg-sky-600 text-white text-[10px]">{paymentEntries.length}</span>}
+              </button>
+
+              <button type="button" onClick={() => setTransferModalCat('ADJUST')}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
+                3-Adjust
+                {adjustments.filter((a) => a.adj_category === 'ADJUST').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'ADJUST').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => { setMaterialInitialMode('RECEIPT'); setMaterialModalOpen(true); }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-100 cursor-pointer">
+                4-Metal Rcpt.
+                {materialEntries.filter((m) => m.mode === 'RECEIPT').length > 0 && (
+                  <span className="px-1.5 rounded-full bg-emerald-600 text-white text-[10px]">{materialEntries.filter((m) => m.mode === 'RECEIPT').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => { setMaterialInitialMode('PAYMENT'); setMaterialModalOpen(true); }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-semibold hover:bg-amber-100 cursor-pointer">
+                5-Metal Paid
+                {materialEntries.filter((m) => m.mode === 'PAYMENT').length > 0 && (
+                  <span className="px-1.5 rounded-full bg-amber-600 text-white text-[10px]">{materialEntries.filter((m) => m.mode === 'PAYMENT').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => setBhavModalMetal('GOLD')}
+                className="px-2.5 py-1.5 rounded-xl bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-200 dark:border-yellow-500/20 text-yellow-700 dark:text-yellow-400 text-xs font-semibold hover:bg-yellow-100 cursor-pointer">
+                6-Gold Bhav
+                {adjustments.filter((a) => a.adj_category === 'GOLD_BHAV').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-yellow-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'GOLD_BHAV').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => setBhavModalMetal('SILVER')}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
+                7-Silver Bhav
+                {adjustments.filter((a) => a.adj_category === 'SILVER_BHAV').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-slate-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'SILVER_BHAV').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => setTransferModalCat('TRANSFER')}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
+                8-Transfer
+                {adjustments.filter((a) => a.adj_category === 'TRANSFER').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'TRANSFER').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => setTransferModalCat('BALANCE_ADJUST')}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
+                9-Balance Adjust
+                {adjustments.filter((a) => a.adj_category === 'BALANCE_ADJUST').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'BALANCE_ADJUST').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => setCommissionModalOpen(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-400 text-xs font-semibold hover:bg-purple-100 cursor-pointer">
+                10-Commission
+                {adjustments.filter((a) => a.adj_category === 'COMMISSION').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-purple-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'COMMISSION').length}</span>
+                )}
+              </button>
+
+
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => handleNavigate('prev')} disabled={!prevId && isEdit}
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 cursor-pointer">
+                  <ChevronLeft className="w-4 h-4" /> Previous
+                </button>
+                <button type="button" onClick={() => handleNavigate('next')} disabled={!nextId}
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 cursor-pointer">
+                  Next <ChevronRight className="w-4 h-4" />
+                </button>
+
+                <button type="button" onClick={handleExportItems}
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                  <Download className="w-3.5 h-3.5" /> Export
+                </button>
+
+                <input ref={importInputRef} type="file" accept=".csv" onChange={handleImportItems} className="hidden" />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => resetToNew(series)} disabled={saving}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                  <FilePlus2 className="w-3.5 h-3.5" /> New
+                </button>
+
+                {isEdit && voucherStatus !== 'CANCELLED' && (
+                  <button type="button" onClick={handleCancelInvoice} disabled={saving}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-semibold hover:bg-amber-100 cursor-pointer">
+                    <Ban className="w-3.5 h-3.5" /> Cancel Invoice
+                  </button>
+                )}
+
+                {isEdit && (
+                  <button type="button" onClick={handleDelete} disabled={saving}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-100 cursor-pointer">
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                )}
+
+                <button type="button" onClick={handlePrint} disabled={effectiveVoucherTotal <= 0}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 cursor-pointer">
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </button>
+
+                <button type="submit" disabled={saving || voucherStatus === 'CANCELLED'}
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-500/20 disabled:opacity-50 cursor-pointer">
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {isEdit ? 'Update' : 'Save'}
+                </button>
+
+                <button type="button" onClick={onBack}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <PurchaseMaterialEntryModal
+          isOpen={materialModalOpen}
+          initialMode={materialInitialMode}
+          entries={materialEntries}
+          narration={materialNarration}
+          onSave={(savedRows, savedNarr) => {
+            setMaterialEntries(savedRows);
+            setMaterialNarration(savedNarr);
+            setMaterialModalOpen(false);
+          }}
+          onCancel={() => setMaterialModalOpen(false)}
+        />
+
+        <PurchaseReceiptModal
+          isOpen={receiptModalOpen}
+          paymentModes={paymentModes}
+          ledgerOptions={ledgerOptions}
+          entries={receiptEntries}
+          voucherTotal={effectiveVoucherTotal}
+          onSave={(savedReceipts) => {
+            setReceiptEntries(savedReceipts);
+            syncAccountingFromItemsAndPayments(effectiveVoucherTotal, paymentEntries, savedReceipts);
+            setReceiptModalOpen(false);
+          }}
+          onCancel={() => setReceiptModalOpen(false)}
+        />
+
+        <PurchasePaymentModal
+          isOpen={paymentModalOpen}
+          paymentModes={paymentModes}
+          ledgerOptions={ledgerOptions}
+          entries={paymentEntries}
+          voucherTotal={effectiveVoucherTotal}
+          onSave={(savedPayments) => {
+            setPaymentEntries(savedPayments);
+            syncAccountingFromItemsAndPayments(effectiveVoucherTotal, savedPayments, receiptEntries);
+            setPaymentModalOpen(false);
+          }}
+          onCancel={() => setPaymentModalOpen(false)}
+        />
+
+        <BhavModal
+          isOpen={bhavModalMetal !== null}
+          metal={bhavModalMetal || 'GOLD'}
+          initial={adjustments.find((a) => a.adj_category === (bhavModalMetal === 'SILVER' ? 'SILVER_BHAV' : 'GOLD_BHAV')) || null}
+          onSave={(item) => {
+            setAdjustments((prev) => [...prev.filter((x) => x.adj_category !== item.adj_category), item]);
+            setBhavModalMetal(null);
+          }}
+          onCancel={() => setBhavModalMetal(null)}
+        />
+
+        <TransferBalanceModal
+          isOpen={transferModalCat !== null}
+          category={transferModalCat || 'ADJUST'}
+          title={
+            transferModalCat === 'TRANSFER'
+              ? '8-Transfer'
+              : transferModalCat === 'BALANCE_ADJUST'
+                ? '9-Balance Adjust'
+                : '3-Adjust'
+          }
+          ledgerOptions={ledgerOptions}
+          initial={adjustments.find((a) => a.adj_category === (transferModalCat || 'ADJUST')) || null}
+          onSave={(item) => {
+            setAdjustments((prev) => [...prev.filter((x) => x.adj_category !== item.adj_category), item]);
+            setTransferModalCat(null);
+          }}
+          onCancel={() => setTransferModalCat(null)}
+        />
+
+        <CommissionModal
+          isOpen={commissionModalOpen}
+          ledgerOptions={ledgerOptions}
+          billAmount={grossVoucherTotal}
+          metalValue={itemMetalValueTotal}
+          labourTotal={itemLabourTotal}
+          netWeight={itemNetTotal}
+          initial={adjustments.find((a) => a.adj_category === 'COMMISSION') || null}
+          onSave={(item) => {
+            setAdjustments((prev) => [...prev.filter((x) => x.adj_category !== item.adj_category), item]);
+            setCommissionModalOpen(false);
+          }}
+          onCancel={() => setCommissionModalOpen(false)}
+        />
+
+        <FinalAmountModal
+          isOpen={finalAmountModalOpen}
+          billTotal={grossVoucherTotal + adjustmentsNetAmount}
+          discount={discountAmount}
+          cashPaid={finalCashPaid}
+          changeToAccountId={finalAccountId}
+          ledgerOptions={ledgerOptions}
+          onSave={(res) => {
+            setDiscountAmount(res.discount);
+            setFinalCashPaid(res.cashPaid);
+            setFinalAccountId(res.changeToAccountId);
+            setFinalAmountModalOpen(false);
+          }}
+          onCancel={() => setFinalAmountModalOpen(false)}
+        />
+      </div>
+    </div>
+  );
+};

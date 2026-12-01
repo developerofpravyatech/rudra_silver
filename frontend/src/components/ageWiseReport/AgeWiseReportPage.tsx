@@ -65,7 +65,7 @@ export const AgeWiseReportPage: React.FC<AgeWiseReportPageProps> = ({
 }) => {
   // Draft inputs synced with state
   useEffect(() => {
-    document.title = 'Age-wise-list | Rudra Silver';
+    document.title = 'Age Wise List | Rudra Silver';
   }, []);
   const [draftAsOn, setDraftAsOn] = useState<string>(state.asOnDate);
   const [draftCity, setDraftCity] = useState<string>(state.city);

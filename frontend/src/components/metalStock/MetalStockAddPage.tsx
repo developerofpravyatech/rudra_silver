@@ -356,7 +356,7 @@ export const MetalStockAddPage: React.FC<MetalStockAddPageProps> = ({ onBackToLi
 
                 {/* Approval Status */}
                 <div className="flex items-center pt-5">
-                  <label className="flex items-center space-x-2.5 cursor-pointer select-none">
+                  <label className="flex items-center space-x-2.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={formData.is_approved}

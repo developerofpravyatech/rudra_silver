@@ -4,6 +4,7 @@ import { ReceiptVoucherForm } from './ReceiptVoucherForm';
 import { PaymentVoucherForm } from './PaymentVoucherForm';
 import { ContraVoucherForm } from './ContraVoucherForm';
 import { JournalVoucherForm } from './JournalVoucherForm';
+import { PurchaseVoucherForm } from './PurchaseVoucherForm';
 import type { AccountingVoucherType, OpenInvoiceItem, VoucherAllocationInput } from '../../types';
 import { printVoucherPdf, downloadVoucherPdf } from '../../utils/reportPdf';
 import { reqDate, reqSelect, reqPositiveNum, focusFirstError, FieldErrors } from '../../utils/validation';
@@ -34,6 +35,7 @@ interface Props {
 }
 
 const VOUCHER_LABELS: Record<AccountingVoucherType, { title: string; color: string; desc: string }> = {
+  PURCHASE: { title: 'Purchase Voucher',      color: 'text-indigo-600 dark:text-indigo-400',   desc: 'Record purchase voucher with series & supplier ledger posting' },
   RECEIPT:  { title: 'Receipt Voucher (F2)',  color: 'text-emerald-600 dark:text-emerald-400', desc: 'Receive payment from customer & allocate against sales invoices' },
   PAYMENT:  { title: 'Payment Voucher (F5)',  color: 'text-rose-600 dark:text-rose-400',       desc: 'Pay supplier & allocate against purchase invoices' },
   CONTRA:   { title: 'Contra Voucher (F3)',   color: 'text-sky-600 dark:text-sky-400',         desc: 'Cash/Bank transfer between accounts' },
@@ -272,6 +274,10 @@ export const AccountingVoucherForm: React.FC<Props> = ({ voucherType, voucherId,
       <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
     </div>
   );
+
+  if ((activeType as string) === 'PURCHASE' && !fetchLoading) {
+    return <PurchaseVoucherForm voucherId={voucherId} onBack={onBack} onSuccess={onSuccess} />;
+  }
 
   if ((activeType as string) === 'RECEIPT' && !fetchLoading) {
     return <ReceiptVoucherForm voucherId={voucherId} onBack={onBack} onSuccess={onSuccess} />;

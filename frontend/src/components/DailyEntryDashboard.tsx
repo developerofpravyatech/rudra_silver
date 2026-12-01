@@ -35,11 +35,8 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
         return;
       }
 
-      if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && !window.getSelection()?.toString()) {
-        e.preventDefault();
-        navigate('/customer-profit-report');
-        return;
-      }
+      // Ctrl shortcuts are handled by the global app shortcut listener
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       // Check numeric shortcuts 1-0, +, -
       switch (e.key) {
@@ -69,13 +66,6 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
         case 'F': onOpenVoucher('JOB_ORDER'); break;
         case 'g':
         case 'G': onOpenVoucher('EXPENSE'); break;
-        case 'F1': e.preventDefault(); onOpenLedger(); break;
-        case 'F2': e.preventDefault(); navigate('/metal-stock'); break;
-        case 'F3': e.preventDefault(); navigate('/daily-balance'); break;
-        case 'F4': e.preventDefault(); navigate('/age-wise-list'); break;
-        case 'F5': e.preventDefault(); navigate('/transactions'); break;
-        case 'F7': e.preventDefault(); navigate('/silver-bullion'); break;
-        case 'F9': e.preventDefault(); navigate('/stock-list'); break;
       }
     };
 
@@ -109,12 +99,12 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
   ];
 
   const fKeyShortcuts = [
-    { key: 'F1', label: 'Ledger Short', action: onOpenLedger },
+    { key: 'F1', label: 'Ledger Master', action: onOpenLedger },
     { key: 'F2', label: 'Metal Stock', action: () => navigate('/metal-stock') },
     { key: 'F3', label: 'Daily Balance', action: () => navigate('/daily-balance') },
     { key: 'F4', label: 'Age Wise', action: () => navigate('/age-wise-list') },
     { key: 'F5', label: 'Daily Transaction', action: () => navigate('/transactions') },
-    { key: 'F6', label: 'Cash Book' },
+    { key: 'F6', label: 'Cash Book', action: () => navigate('/cash-book') },
     { key: 'F7', label: 'Silver Bullion', action: () => navigate('/silver-bullion') },
     { key: 'F9', label: 'Stock', action: () => navigate('/stock-list') },
     { key: 'Ctrl+A', label: 'Sale Register' },
@@ -129,7 +119,7 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
       {/* Main Center Area with 3 Columns (Center Window, Action Column, F-Keys Column) */}
       <div className="flex gap-3 items-start justify-center max-w-[1450px] mx-auto w-full">
         {/* Center Daily Entry Window */}
-        <div className="flex-1 bg-[#f4f1ea] border-2 border-[#9faebf] rounded shadow-md overflow-hidden max-w-[850px]">
+        <div className="flex-1 bg-[#f4f1ea] dark:bg-[#0f1319] border-2 border-[#9faebf] dark:border-white/15 rounded shadow-md overflow-hidden max-w-[850px]">
           {/* Daily Entry Title Bar */}
           <div className="bg-gradient-to-r from-[#3c6e9a] to-[#20496f] text-white px-3 py-1 font-semibold text-xs flex justify-between items-center">
             <span className="flex items-center gap-1.5">
@@ -152,7 +142,7 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
             {/* Opening Cash Box */}
             <div className="flex items-center justify-start space-x-4 pl-4 pt-1">
               <span className="text-xs font-bold text-slate-800 w-28">Opening Cash</span>
-              <div className="w-36 bg-[#fdf5e6] border border-slate-400 px-3 py-1 text-right font-mono font-bold text-sm text-purple-900 rounded shadow-inner">
+              <div className="w-36 bg-[#fdf5e6] dark:bg-amber-500/10 border border-slate-400 dark:border-white/15 px-3 py-1 text-right font-mono font-bold text-sm text-purple-900 dark:text-amber-200 rounded shadow-inner">
                 {summary.opening_cash.toLocaleString()}
               </div>
             </div>
@@ -163,13 +153,13 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
                 <div key={btn.num} className="flex items-center space-x-2">
                   <button
                     onClick={() => onOpenVoucher(btn.type)}
-                    className="flex-1 flex items-center justify-between px-3 py-1.5 border border-[#8da4bc] bg-gradient-to-b from-[#fafdff] to-[#ddeaf6] hover:from-[#dbe8f5] hover:to-[#c3d8ea] active:to-[#b1cde3] rounded shadow-sm text-slate-900 font-semibold text-xs transition"
+                    className="flex-1 flex items-center justify-between px-3 py-1.5 border border-[#8da4bc] dark:border-white/15 bg-gradient-to-b from-[#fafdff] to-[#ddeaf6] dark:from-[#1c2331] dark:to-[#12161f] hover:from-[#dbe8f5] hover:to-[#c3d8ea] dark:hover:from-[#242d3d] dark:hover:to-[#1a2130] active:to-[#b1cde3] dark:active:to-[#1e2633] rounded shadow-sm text-slate-900 font-semibold text-xs transition"
                   >
                     <span className="underline decoration-slate-500 font-bold">{btn.num}.</span>
                     <span className="flex-1 text-left pl-2">{btn.label}</span>
                   </button>
                   {/* Daily Count Box */}
-                  <div className="w-28 bg-[#ebf3fb] border border-[#a2b9d0] px-3 py-1 text-right font-mono font-bold text-xs text-blue-950 rounded shadow-inner">
+                  <div className="w-28 bg-[#ebf3fb] dark:bg-blue-500/10 border border-[#a2b9d0] dark:border-white/10 px-3 py-1 text-right font-mono font-bold text-xs text-blue-950 dark:text-blue-200 rounded shadow-inner">
                     {btn.count}
                   </div>
                 </div>
@@ -179,7 +169,7 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
             {/* Closing Cash Box */}
             <div className="flex items-center justify-end space-x-4 pr-4">
               <span className="text-xs font-bold text-slate-800">Closing Cash</span>
-              <div className="w-36 bg-[#fdf5e6] border border-slate-400 px-3 py-1 text-right font-mono font-bold text-sm text-purple-900 rounded shadow-inner">
+              <div className="w-36 bg-[#fdf5e6] dark:bg-amber-500/10 border border-slate-400 dark:border-white/15 px-3 py-1 text-right font-mono font-bold text-sm text-purple-900 dark:text-amber-200 rounded shadow-inner">
                 {summary.closing_cash.toLocaleString()}
               </div>
             </div>
@@ -199,7 +189,7 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
             <button
               key={act.key}
               onClick={() => onOpenVoucher(act.type)}
-              className="flex items-center space-x-2 px-2.5 py-1.5 border border-[#8da4bc] bg-gradient-to-b from-[#fafdff] to-[#ddeaf6] hover:from-[#dbe8f5] hover:to-[#c3d8ea] rounded shadow-sm text-xs font-bold text-[#1c4164] transition"
+              className="flex items-center space-x-2 px-2.5 py-1.5 border border-[#8da4bc] dark:border-white/15 bg-gradient-to-b from-[#fafdff] to-[#ddeaf6] dark:from-[#1c2331] dark:to-[#12161f] hover:from-[#dbe8f5] hover:to-[#c3d8ea] dark:hover:from-[#242d3d] dark:hover:to-[#1a2130] rounded shadow-sm text-xs font-bold text-[#1c4164] dark:text-blue-200 transition"
             >
               <span className="w-5 h-5 bg-[#305980] text-white flex items-center justify-center rounded-sm text-[11px] font-bold shadow-xs">
                 {act.key}
@@ -210,12 +200,12 @@ export const DailyEntryDashboard: React.FC<DailyEntryDashboardProps> = ({
         </div>
 
         {/* Far Right Function Keys Sidebar (F1 to F9 & Ctrl Shortcuts) */}
-        <div className="w-48 flex flex-col space-y-1 pt-1 bg-[#edf4fa]/80 p-1.5 rounded border border-[#b2c8de]">
+        <div className="w-48 flex flex-col space-y-1 pt-1 bg-[#edf4fa]/80 dark:bg-white/[0.03] p-1.5 rounded border border-[#b2c8de] dark:border-white/10">
           {fKeyShortcuts.map((fk) => (
             <button
               key={fk.key}
               onClick={fk.action}
-              className="flex items-center justify-between px-2 py-1 bg-gradient-to-b from-[#ffffff] to-[#e7f1f9] hover:from-[#e4f0fa] hover:to-[#d0e4f5] border border-[#a2bad1] rounded text-[11px] font-medium text-slate-800 shadow-2xs transition"
+              className="flex items-center justify-between px-2 py-1 bg-gradient-to-b from-[#ffffff] to-[#e7f1f9] dark:from-[#1c2331] dark:to-[#12161f] hover:from-[#e4f0fa] hover:to-[#d0e4f5] dark:hover:from-[#242d3d] dark:hover:to-[#1a2130] border border-[#a2bad1] dark:border-white/15 rounded text-[11px] font-medium text-slate-800 shadow-2xs transition"
             >
               <span className="font-bold text-blue-900 w-12 text-left font-mono">{fk.key}</span>
               <span className="flex-1 text-left truncate">{fk.label}</span>

@@ -807,7 +807,7 @@ export const MetalStockListPage: React.FC<MetalStockListPageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-200/60">
               <div className="flex items-center space-x-5 text-xs text-slate-700">
                 {/* 5. With Approval Checkbox */}
-                <label className="flex items-center space-x-2 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={withApproval}
@@ -821,7 +821,7 @@ export const MetalStockListPage: React.FC<MetalStockListPageProps> = ({
                 </label>
 
                 {/* 6. Entry Wise Checkbox */}
-                <label className="flex items-center space-x-2 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={entryWise}

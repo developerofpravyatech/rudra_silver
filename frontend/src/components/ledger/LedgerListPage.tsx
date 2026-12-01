@@ -6,6 +6,7 @@ import {
 import type { Ledger } from '../../types';
 import { fetchLedgers, deleteLedger, fetchLedgerFilterOptions, exportLedgerCsv } from '../../services/api';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
 
 interface Props {
   onBackToDashboard: () => void;
@@ -71,12 +72,17 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
   }, []);
 
   const handleDelete = async (l: Ledger) => {
-    if (!confirm(`Delete ledger "${l.ledger_name}"? This cannot be undone.`)) return;
+    const ok = await confirmDelete(`Delete ledger "${l.ledger_name}"? This cannot be undone.`, 'Delete Ledger?');
+    if (!ok) return;
+    const tid = notify.loading('Deleting ledger...');
     try {
       await deleteLedger(l.id);
+      notify.dismiss(tid);
+      notify.success(`Ledger "${l.ledger_name}" deleted.`);
       load();
     } catch (e: any) {
-      alert(e.message || 'Cannot delete this ledger.');
+      notify.dismiss(tid);
+      notify.error(e, 'Cannot delete this ledger.');
     }
   };
 
@@ -206,25 +212,25 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
               <thead className="bg-slate-50 dark:bg-white/[0.03] border-b border-slate-200 dark:border-white/5">
                 <tr>
                   <th className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400">#</th>
-                  <th onClick={() => toggleSort('ledger_code')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('ledger_code')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center gap-1">Code <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
-                  <th onClick={() => toggleSort('ledger_name')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('ledger_name')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center gap-1">Ledger Name <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
-                  <th onClick={() => toggleSort('group_name')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('group_name')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center gap-1">Group <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
-                  <th onClick={() => toggleSort('mobile')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('mobile')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center gap-1">Mobile <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
-                  <th onClick={() => toggleSort('city')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('city')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center gap-1">City <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
-                  <th onClick={() => toggleSort('opening_balance')} className="px-4 py-3 text-right font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('opening_balance')} className="px-4 py-3 text-right font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center justify-end gap-1">Opening Bal <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
-                  <th onClick={() => toggleSort('status')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600 select-none">
+                  <th onClick={() => toggleSort('status')} className="px-4 py-3 text-left font-semibold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-amber-600">
                     <span className="inline-flex items-center gap-1">Status <ArrowUpDown className="w-3 h-3 opacity-60" /></span>
                   </th>
                   <th className="px-4 py-3 text-right font-semibold text-slate-600 dark:text-slate-400">Actions</th>
@@ -278,7 +284,7 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
                       </td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${l.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400'
-                            : 'bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-500'
+                          : 'bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-500'
                           }`}>{l.status}</span>
                       </td>
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
@@ -286,9 +292,7 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
                           <button onClick={() => onView(l.id)} className="p-1.5 rounded-lg text-slate-400 hover:text-sky-500 hover:bg-sky-50 dark:hover:bg-sky-500/10 transition-colors" title="Open Ledger Statement">
                             <Eye className="w-4 h-4" />
                           </button>
-                          <button onClick={() => onEdit(l.id)} className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors" title="Edit">
-                            <Edit2 className="w-4 h-4" />
-                          </button>
+
                           <button onClick={() => handleDelete(l)} className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors" title="Delete">
                             <Trash2 className="w-4 h-4" />
                           </button>

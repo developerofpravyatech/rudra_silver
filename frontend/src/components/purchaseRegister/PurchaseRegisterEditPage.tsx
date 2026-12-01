@@ -18,8 +18,10 @@ import {
   fetchPurchaseRegisterById,
   updatePurchaseRegister,
   fetchPurchaseRegisterFilterOptions,
+  fetchItemsApi,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alert';
+import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
 
 interface PurchaseRegisterEditPageProps {
   recordId?: number;
@@ -59,6 +61,7 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
 
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [itemNames, setItemNames] = useState<string[]>([]);
   const [apiError, setApiError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState<Partial<PurchaseRegisterRecord>>({});
@@ -168,6 +171,18 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
         ? 'border-rose-500 focus:ring-rose-200'
         : 'border-slate-300 focus:border-blue-600 focus:ring-blue-100'
     }`;
+
+  useEffect(() => {
+    let active = true;
+    fetchItemsApi({ limit: 1000 })
+      .then((res: any) => {
+        if (!active) return;
+        const names = Array.from(new Set((res?.items || []).map((i: any) => i?.name).filter(Boolean)));
+        setItemNames(names as string[]);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   if (loading) {
     return (
@@ -298,13 +313,13 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Particular <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="particular"
+                <SearchableItemDropdown
                   value={formData.particular || ''}
-                  onChange={(e) => handleFieldChange('particular', e.target.value)}
+                  items={itemNames}
+                  onChange={(val) => handleFieldChange('particular', val)}
                   onBlur={() => handleBlur('particular')}
                   className={inputClass('particular')}
+                  placeholder="e.g. KANDORA"
                 />
                 {formErrors.particular && (
                   <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.particular}</p>

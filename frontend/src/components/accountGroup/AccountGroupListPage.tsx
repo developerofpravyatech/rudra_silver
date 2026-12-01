@@ -4,6 +4,7 @@ import {
   BookOpen, Layers, AlertCircle, Printer, FileDown
 } from 'lucide-react';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
 import type { AccountGroup } from '../../types';
 import { fetchAccountGroups, deleteAccountGroup, toggleAccountGroupStatus } from '../../services/api';
 import { AccountGroupModal } from './AccountGroupModal';
@@ -63,21 +64,27 @@ export const AccountGroupListPage: React.FC<Props> = ({ onBackToDashboard }) => 
   const handleSearch = (e: React.FormEvent) => { e.preventDefault(); setPage(1); load(); };
 
   const handleDelete = async (group: AccountGroup) => {
-    if (!confirm(`Delete "${group.name}"? This cannot be undone.`)) return;
+    const ok = await confirmDelete(`Delete "${group.name}"? This cannot be undone.`, 'Delete Account Group?');
+    if (!ok) return;
+    const tid = notify.loading('Deleting account group...');
     try {
       await deleteAccountGroup(group.id);
+      notify.dismiss(tid);
+      notify.success(`Account group "${group.name}" deleted.`);
       load();
     } catch (e: any) {
-      alert(e.message || 'Cannot delete this group.');
+      notify.dismiss(tid);
+      notify.error(e, 'Cannot delete this group.');
     }
   };
 
   const handleToggle = async (group: AccountGroup) => {
     try {
       await toggleAccountGroupStatus(group.id);
+      notify.success(`Status updated for "${group.name}".`);
       load();
     } catch (e: any) {
-      alert(e.message || 'Failed to toggle status.');
+      notify.error(e, 'Failed to toggle status.');
     }
   };
 

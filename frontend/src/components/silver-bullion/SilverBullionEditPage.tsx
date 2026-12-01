@@ -211,7 +211,7 @@ export const SilverBullionEditPage: React.FC<SilverBullionEditPageProps> = ({ on
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] flex items-center justify-center p-8 select-none">
+      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] flex items-center justify-center p-8">
         <div className="flex flex-col items-center space-y-3">
           <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
           <p className="text-xs text-slate-500 font-mono">Loading Silver Bullion #{id}...</p>
@@ -222,7 +222,7 @@ export const SilverBullionEditPage: React.FC<SilverBullionEditPageProps> = ({ on
 
   if (notFound) {
     return (
-      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] flex items-center justify-center p-8 select-none">
+      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] flex items-center justify-center p-8">
         <div className="max-w-md w-full bg-white dark:bg-[#0e121a] rounded-2xl border border-slate-200 dark:border-white/[0.08] p-6 text-center space-y-4 shadow-xl">
           <div className="w-12 h-12 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
@@ -246,7 +246,7 @@ export const SilverBullionEditPage: React.FC<SilverBullionEditPageProps> = ({ on
   const isCr = formData.transaction_type === 'CR';
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full space-y-6">
         {/* Header & Breadcrumb */}
         <div className="pb-4 border-b border-slate-200 dark:border-white/[0.08]">
@@ -646,7 +646,7 @@ export const SilverBullionEditPage: React.FC<SilverBullionEditPageProps> = ({ on
               <span>3. Accounting Flags & Remarks</span>
             </h2>
 
-            <div className="flex flex-wrap items-center gap-6 pt-1 text-xs font-semibold select-none">
+            <div className="flex flex-wrap items-center gap-6 pt-1 text-xs font-semibold">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

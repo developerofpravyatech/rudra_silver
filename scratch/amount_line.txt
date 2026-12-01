@@ -1,3 +1,0 @@
-808
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">₹{fmtCurr(r.amount)}</td>
-                    </tr>

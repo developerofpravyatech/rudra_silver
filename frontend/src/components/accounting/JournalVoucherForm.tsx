@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Trash2,
@@ -16,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
-import { printVoucherPdf } from '../../utils/reportPdf';
+import { printJournalVoucherPdf } from '../../utils/reportPdf';
 import {
   fetchLedgerDropdown,
   fetchLedgerBalance,
@@ -74,16 +75,57 @@ const SearchablePartySelect: React.FC<{
 }> = ({ value, options, onChange, hasError }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const selected = options.find((o) => o.id === value);
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+  const computePos = useCallback(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(340, vw - 16);
+    const left = Math.max(8, Math.min(r.left, vw - width - 8));
+    const spaceBelow = vh - r.bottom - 8;
+    const spaceAbove = r.top - 8;
+    const placeBelow = spaceBelow >= 240 || spaceBelow >= spaceAbove;
+    const available = Math.max(80, placeBelow ? spaceBelow : spaceAbove);
+    const maxHeight = Math.min(320, available);
+    setPos(placeBelow
+      ? { left, top: r.bottom + 6, width, maxHeight }
+      : { left, bottom: vh - r.top + 6, width, maxHeight });
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (containerRef.current?.contains(t)) return;
+      if (popupRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (popupRef.current && e.target instanceof Node && popupRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    if (!open) { computePos(); setQuery(''); }
+    setOpen((prev) => !prev);
+  };
 
   const filtered = options.filter((o) => {
     if (!query.trim()) return true;
@@ -97,42 +139,63 @@ const SearchablePartySelect: React.FC<{
     );
   });
 
+  const grouped: Array<{ group: string; items: LedgerOption[] }> = [];
+  filtered.forEach((opt) => {
+    const g = opt.group_name || 'Ungrouped';
+    const bucket = grouped.find((b) => b.group === g);
+    if (bucket) bucket.items.push(opt);
+    else grouped.push({ group: g, items: [opt] });
+  });
+  grouped.sort((a, b) => a.group.localeCompare(b.group));
+
   return (
     <div ref={containerRef} className="relative w-full">
-      <button type="button" onClick={() => { setOpen((prev) => !prev); setQuery(''); }}
-        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${
-          hasError ? 'border-rose-400' : 'border-slate-200 dark:border-white/10 hover:border-purple-400'
-        }`}>
-        <span className="truncate font-medium">{selected ? selected.ledger_name : '-- Select Ledger Account --'}</span>
-        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+      <button ref={buttonRef} type="button" onClick={toggle} aria-expanded={open}
+        title={selected ? `${selected.ledger_name} — ${selected.group_name || 'Ungrouped'}` : undefined}
+        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${hasError ? 'border-rose-400' : 'border-slate-200 dark:border-white/10 hover:border-purple-400'
+          }`}>
+        <span className="truncate font-medium">{selected ? selected.ledger_name : '-- Select Account --'}</span>
+        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 ml-1 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 w-72 sm:w-80 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden">
-          <div className="p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
+      {open && pos && createPortal(
+        <div ref={popupRef}
+          style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
+          className="z-[9999] flex flex-col bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-2xl overflow-hidden">
+          <div className="shrink-0 p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
             <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input type="text" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
               placeholder="Search account name, group, mobile..." className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none" />
             {query && <button type="button" onClick={() => setQuery('')} className="text-slate-400 hover:text-slate-600"><X className="w-3 h-3" /></button>}
           </div>
-          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
+          <div className="flex-1 min-h-0 overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-400">No matching accounts found</div>
             ) : (
-              filtered.map((opt) => (
-                <button key={opt.id} type="button" onClick={() => { onChange(opt.id); setOpen(false); setQuery(''); }}
-                  className={`w-full px-3 py-2 text-left text-xs hover:bg-purple-50 dark:hover:bg-purple-500/10 transition flex items-center justify-between gap-2 ${opt.id === value ? 'bg-purple-50/70 dark:bg-purple-500/15 font-semibold' : ''}`}>
-                  <div className="min-w-0">
-                    <div className="text-slate-800 dark:text-slate-100 truncate">{opt.ledger_name}</div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {opt.group_name}{opt.city ? ` • ${opt.city}` : ''}{opt.mobile ? ` • ${opt.mobile}` : ''}
-                    </div>
+              grouped.map((bucket) => (
+                <div key={bucket.group}>
+                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-white/[0.03] border-b border-slate-100 dark:border-white/[0.04] sticky top-0 z-10">
+                    {bucket.group}
                   </div>
-                  <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">{opt.ledger_code}</span>
-                </button>
+                  <div className="divide-y divide-slate-100 dark:divide-white/[0.04]">
+                    {bucket.items.map((opt) => (
+                      <button key={opt.id} type="button" onClick={() => { onChange(opt.id); setOpen(false); setQuery(''); }}
+                        className={`w-full px-3 py-2 text-left text-xs hover:bg-purple-50 dark:hover:bg-purple-500/10 transition flex items-center justify-between gap-2 ${opt.id === value ? 'bg-purple-50/70 dark:bg-purple-500/15 font-semibold' : ''}`}>
+                        <div className="min-w-0">
+                          <div className="text-slate-800 dark:text-slate-100 truncate">{opt.ledger_name}</div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {opt.group_name}{opt.city ? ` • ${opt.city}` : ''}{opt.mobile ? ` • ${opt.mobile}` : ''}
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">{opt.ledger_code}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -304,8 +367,20 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
       for (let i = 0; i < nonEmptyRows.length; i++) {
         const r = nonEmptyRows[i];
         const amt = (parseFloat(r.debit_amount) || 0) + (parseFloat(r.credit_amount) || 0);
-        if (!r.ledger_id || r.ledger_id <= 0) { errs.entries = `Row ${i + 1}: Ledger account selection is required.`; break; }
+        if (!r.ledger_id || r.ledger_id <= 0) { errs.entries = `Row ${i + 1}: Account selection is required.`; break; }
         if (amt <= 0) { errs.entries = `Row ${i + 1}: Amount must be greater than zero.`; break; }
+      }
+      if (!errs.entries) {
+        const drLedgers = new Set<number>();
+        const crLedgers = new Set<number>();
+        nonEmptyRows.forEach((r) => {
+          if ((parseFloat(r.debit_amount) || 0) > 0) drLedgers.add(r.ledger_id);
+          if ((parseFloat(r.credit_amount) || 0) > 0) crLedgers.add(r.ledger_id);
+        });
+        const sameAccount = Array.from(drLedgers).find((id) => crLedgers.has(id));
+        if (sameAccount) {
+          errs.entries = 'Source and destination accounts must be different — the same account cannot be Debited and Credited in one voucher.';
+        }
       }
       if (!errs.entries && Math.abs(totalDr - totalCr) >= 0.01) {
         errs.entries = `Debit (₹${totalDr.toFixed(2)}) and Credit (₹${totalCr.toFixed(2)}) totals must match. Journal entries must be balanced.`;
@@ -364,12 +439,26 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
   };
 
   const handlePrint = () => {
-    const validEntries = rows.filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0)).map((r) => {
-      const opt = ledgerOptions.find((l) => l.id === r.ledger_id);
-      return { ledger_code: opt?.ledger_code || '—', ledger_name: r.sub_account ? `${r.ledger_name} (${r.sub_account})` : r.ledger_name, narration: r.narration || commonNarration, debit_amount: parseFloat(r.debit_amount) || 0, credit_amount: parseFloat(r.credit_amount) || 0 };
+    const validEntries = rows
+      .filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0))
+      .map((r) => {
+        const opt = ledgerOptions.find((l) => l.id === r.ledger_id);
+        const ledgerName = r.sub_account ? `${r.ledger_name} (${r.sub_account})` : r.ledger_name;
+        return {
+          ledger_code: opt?.ledger_code || '',
+          ledger_name: ledgerName,
+          debit_amount: parseFloat(r.debit_amount) || 0,
+          credit_amount: parseFloat(r.credit_amount) || 0,
+          narration: r.narration || commonNarration,
+        };
+      });
+    printJournalVoucherPdf({
+      voucher_no: voucherNo || 'NEW',
+      series: series || 'JNL',
+      voucher_date: date,
+      narration: commonNarration,
+      entries: validEntries,
     });
-    const drParty = rows.find((r) => r.type === 'Dr' && r.ledger_name)?.ledger_name || '—';
-    printVoucherPdf({ voucher_no: voucherNo || 'NEW', series: series || 'JNL', voucher_type: 'JOURNAL', voucher_date: date, account_name: drParty, second_account_name: null, payment_mode: 'JOURNAL', net_amount: totalDr, narration: commonNarration, entries: validEntries });
   };
 
   if (fetchLoading) {
@@ -413,18 +502,12 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Series <span className="text-rose-500">*</span></label>
                 <input type="text" value={series} maxLength={10}
                   onChange={(e) => { const val = e.target.value.toUpperCase(); setSeries(val); setFieldErrors((fe) => { const n = { ...fe }; delete n.series; return n; }); }}
-                  onBlur={() => { if (!isEdit && series.trim()) fetchNextVoucherNo('JOURNAL', series.trim()).then(setVoucherNo).catch(() => {}); }}
+                  onBlur={() => { if (!isEdit && series.trim()) fetchNextVoucherNo('JOURNAL', series.trim()).then(setVoucherNo).catch(() => { }); }}
                   placeholder="JNL"
                   className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-purple-500/30 ${fieldErrors.series ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'}`} />
                 {fieldErrors.series && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.series}</p>}
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Site</label>
-                <select value={branchId} onChange={(e) => setBranchId(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500/30">
-                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </div>
+              
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Voucher Number</label>
                 <input type="text" readOnly value={voucherNo > 0 ? String(voucherNo) : 'Auto'}
@@ -446,12 +529,12 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
               </button>
             </div>
             {fieldErrors.entries && <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs">{fieldErrors.entries}</div>}
-            <div className="overflow-x-visible">
+            <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-white/[0.03] border-y border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold">
                     <th className="px-2 py-2.5 text-left w-20">Type</th>
-                    <th className="px-2 py-2.5 text-left min-w-[220px]">Ledger Account</th>
+                    <th className="px-2 py-2.5 text-left min-w-[220px]">Account</th>
                     <th className="px-2 py-2.5 text-left w-36">Sub A/c</th>
                     <th className="px-2 py-2.5 text-right w-32">Balance</th>
                     <th className="px-2 py-2.5 text-right w-28">Dr (₹)</th>
@@ -482,20 +565,20 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap font-mono">
                           {row.ledger_id <= 0 ? <span className="text-slate-400">—</span>
-                          : isBalLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin inline text-purple-500" />
-                          : bal ? (
-                            <div className="leading-tight">
-                              <span className={`font-semibold ${bal.balance_type === 'DR' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                                ₹{Number(bal.balance).toFixed(2)} {bal.balance_type === 'DR' ? 'Dr' : 'Cr'}
-                              </span>
-                              {((bal.fine_gold ?? 0) !== 0 || (bal.fine_silver ?? 0) !== 0) && (
-                                <div className="text-[10px] text-slate-400">
-                                  {(bal.fine_gold ?? 0) !== 0 ? `Au ${Number(bal.fine_gold).toFixed(3)}g ` : ''}
-                                  {(bal.fine_silver ?? 0) !== 0 ? `Ag ${Number(bal.fine_silver).toFixed(3)}g` : ''}
+                            : isBalLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin inline text-purple-500" />
+                              : bal ? (
+                                <div className="leading-tight">
+                                  <span className={`font-semibold ${bal.balance_type === 'DR' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                    ₹{Number(bal.balance).toFixed(2)} {bal.balance_type === 'DR' ? 'Dr' : 'Cr'}
+                                  </span>
+                                  {((bal.fine_gold ?? 0) !== 0 || (bal.fine_silver ?? 0) !== 0) && (
+                                    <div className="text-[10px] text-slate-400">
+                                      {(bal.fine_gold ?? 0) !== 0 ? `Au ${Number(bal.fine_gold).toFixed(3)}g ` : ''}
+                                      {(bal.fine_silver ?? 0) !== 0 ? `Ag ${Number(bal.fine_silver).toFixed(3)}g` : ''}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          ) : <span className="text-slate-400">₹0.00</span>}
+                              ) : <span className="text-slate-400">₹0.00</span>}
                         </td>
                         <td className="px-2 py-2">
                           <input type="number" min="0" step="0.01" value={row.debit_amount} onChange={(e) => handleRowAmountChange(i, 'Dr', e.target.value)} placeholder="0.00"
@@ -544,7 +627,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                   placeholder="Enter common narration for this journal..."
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500/30" />
               </div>
-              <div className="lg:col-span-6 grid grid-cols-3 gap-3 text-right">
+              <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-right">
                 <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20">
                   <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">Total Debit</div>
                   <div className="text-sm font-bold font-mono text-emerald-700 dark:text-emerald-400">₹{totalDr.toFixed(2)}</div>

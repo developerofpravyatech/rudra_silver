@@ -626,7 +626,7 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
 
             {/* Active Status */}
             <div className="flex items-center pt-2">
-              <label className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
+              <label className="inline-flex items-center space-x-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.is_active}
@@ -967,7 +967,7 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* Return Policy Enabled */}
             <div className="flex items-center pt-2">
-              <label className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
+              <label className="inline-flex items-center space-x-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.return_policy_enabled}
@@ -1032,7 +1032,7 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* Exchange Policy Enabled */}
             <div className="flex items-center pt-2">
-              <label className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
+              <label className="inline-flex items-center space-x-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.exchange_policy_enabled}
@@ -1085,7 +1085,7 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Tag Generation Restricted */}
             <div className="flex items-center pt-2">
-              <label className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
+              <label className="inline-flex items-center space-x-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.tag_gen_restricted}
@@ -1148,7 +1148,7 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* Card Point Enabled */}
             <div className="flex items-center pt-2">
-              <label className="inline-flex items-center space-x-2.5 cursor-pointer select-none">
+              <label className="inline-flex items-center space-x-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.card_point_enabled}

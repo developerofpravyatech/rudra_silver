@@ -25,8 +25,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBackToDashboard })
   const [hallmarkReg, setHallmarkReg] = useState('HM-RJ-2024-9981');
   const [address, setAddress] = useState('Soni Bazar, Rajkot, Gujarat - 360001');
   const [phone, setPhone] = useState('+91 98250 12345');
-  const [invoicePrefix, setInvoicePrefix] = useState('GST');
-  const [defaultTouch, setDefaultTouch] = useState('92.5');
   const [isSaved, setIsSaved] = useState(false);
 
   // Stock Types state
@@ -300,7 +298,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBackToDashboard })
                 Application &amp; Store Settings
               </h3>
               <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                Firm Details, GSTIN Credentials, Stock Types &amp; POS Preferences
+                Firm Details, GSTIN Credentials, Stock Types &amp; Units
               </p>
             </div>
           </div>
@@ -405,46 +403,98 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBackToDashboard })
               </div>
             </div>
 
-            {/* Column 2: POS Preferences & Stock Type Management */}
+            {/* Column 2: Unit & Stock Type Management */}
             <div className="space-y-6">
-              {/* POS Billing Preferences */}
+              {/* Unit Management */}
               <div className="bg-slate-50 dark:bg-[#141822] p-5 rounded-2xl border border-slate-200 dark:border-white/[0.08] space-y-4">
-                <h4 className="font-semibold text-slate-900 dark:text-white text-sm">POS Billing Preferences</h4>
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2 text-slate-900 dark:text-white font-semibold text-sm">
+                    <Package className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                     <div>
-                      <label className="block text-slate-600 dark:text-slate-400 text-[11px] mb-1">Invoice Series Prefix</label>
-                      <input
-                        type="text"
-                        value={invoicePrefix}
-                        onChange={(e) => setInvoicePrefix(e.target.value)}
-                        className="w-full p-2 bg-white dark:bg-[#0b0e14] border border-slate-300 dark:border-white/[0.1] rounded text-slate-900 dark:text-white font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-600 dark:text-slate-400 text-[11px] mb-1">Default Purity (%)</label>
-                      <select
-                        value={defaultTouch}
-                        onChange={(e) => setDefaultTouch(e.target.value)}
-                        className="w-full p-2 bg-white dark:bg-[#0b0e14] border border-slate-300 dark:border-white/[0.1] rounded text-slate-900 dark:text-white font-mono"
-                      >
-                        <option value="92.5">92.5% Sterling</option>
-                        <option value="80.0">80.0% Standard</option>
-                        <option value="70.0">70.0% Antique</option>
-                        <option value="99.9">99.9% Fine</option>
-                      </select>
+                      <h4>Unit Management</h4>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 font-normal mt-0.5">
+                        Manage measurement units used in Metal Stock &amp; Stock records.
+                      </p>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={openAddUnitModal}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1 shadow-sm transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Unit</span>
+                  </button>
                 </div>
-              </div>
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold rounded-xl hover:brightness-105 transition shadow-sm flex items-center gap-2 cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Save Configuration</span>
-                </button>
+
+                {/* Units Table */}
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0b0e14]">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#181d28] text-slate-600 dark:text-slate-300 font-medium">
+                        <th className="py-2.5 px-3">Code</th>
+                        <th className="py-2.5 px-3">Unit Name</th>
+                        <th className="py-2.5 px-3 text-center">Status</th>
+                        <th className="py-2.5 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04]">
+                      {loadingUnits ? (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-slate-400">
+                            <Loader2 className="w-4 h-4 animate-spin inline-block mr-2" />
+                            Loading units...
+                          </td>
+                        </tr>
+                      ) : units.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-slate-400">
+                            No units found. Click "+ Add Unit" to create one.
+                          </td>
+                        </tr>
+                      ) : (
+                        units.map((u) => (
+                          <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition">
+                            <td className="py-2.5 px-3 font-mono font-semibold text-amber-700 dark:text-amber-400">
+                              {u.code}
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
+                              {u.name}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${u.is_active
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-700'
+                                  }`}
+                              >
+                                {u.is_active ? 'Active' : 'Inactive'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openEditUnitModal(u)}
+                                className="p-1 rounded-md text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                                title="Edit Unit"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleUnitDelete(u)}
+                                className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                                title="Delete Unit"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
               {/* REPLACED SECTION: Stock Type Management */}
               <div className="bg-slate-50 dark:bg-[#141822] p-5 rounded-2xl border border-slate-200 dark:border-white/[0.08] space-y-4">
@@ -535,99 +585,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBackToDashboard })
               </div>
             </div>
           </div>
-
-          {/* Unit Management — matching Stock Type Management design */}
-          <div className="bg-slate-50 dark:bg-[#141822] p-5 rounded-2xl border border-slate-200 dark:border-white/[0.08] space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-slate-900 dark:text-white font-semibold text-sm">
-                <Package className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <h4>Unit Management</h4>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-normal mt-0.5">
-                    Manage measurement units used in Metal Stock &amp; Stock records.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={openAddUnitModal}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1 shadow-sm transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Unit</span>
-              </button>
-            </div>
-
-            {/* Units Table */}
-            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0b0e14]">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/[0.08] bg-slate-100 dark:bg-[#181d28] text-slate-600 dark:text-slate-300 font-medium">
-                    <th className="py-2.5 px-3">Code</th>
-                    <th className="py-2.5 px-3">Unit Name</th>
-                    <th className="py-2.5 px-3 text-center">Status</th>
-                    <th className="py-2.5 px-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04]">
-                  {loadingUnits ? (
-                    <tr>
-                      <td colSpan={4} className="py-6 text-center text-slate-400">
-                        <Loader2 className="w-4 h-4 animate-spin inline-block mr-2" />
-                        Loading units...
-                      </td>
-                    </tr>
-                  ) : units.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="py-6 text-center text-slate-400">
-                        No units found. Click "+ Add Unit" to create one.
-                      </td>
-                    </tr>
-                  ) : (
-                    units.map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition">
-                        <td className="py-2.5 px-3 font-mono font-semibold text-amber-700 dark:text-amber-400">
-                          {u.code}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
-                          {u.name}
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${u.is_active
-                              ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-700'
-                              }`}
-                          >
-                            {u.is_active ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openEditUnitModal(u)}
-                            className="p-1 rounded-md text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                            title="Edit Unit"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleUnitDelete(u)}
-                            className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                            title="Delete Unit"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
 
         </form>
       </div>

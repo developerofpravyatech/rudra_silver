@@ -189,7 +189,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
       setTotalRecords(res.total || 0);
       setTotalPages(res.total_pages || 1);
       if (res.totals) setTotals(res.totals);
-      if (res.opening_balance) setOpeningBalance(res.opening_balance);
+      if (res && res.opening_balance) setOpeningBalance(res.opening_balance);
       if (res.summary) setSummary(res.summary);
     } catch (err: any) {
       console.error('Error fetching Silver Bullion:', err);
@@ -491,7 +491,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <div className="p-3 sm:p-5 lg:p-6 max-w-[1920px] mx-auto w-full space-y-3.5">
         {/* ========================================================= */}
         {/* TOP HEADER SECTION (Matches Screenshot Row 1)            */}
@@ -540,7 +540,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
           </div>
 
           {/* Right: Checkboxes matching screenshot */}
-          <div className="flex flex-wrap items-center gap-3.5 text-xs font-semibold select-none">
+          <div className="flex flex-wrap items-center gap-3.5 text-xs font-semibold">
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"

@@ -108,7 +108,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onGoLogin }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#06080b] flex items-center justify-center p-4 relative overflow-hidden select-none">
+    <div className="min-h-screen bg-[#06080b] flex items-center justify-center p-4 relative overflow-hidden">
       {/* Background ambient glow */}
       <div className="absolute top-[-20%] right-[-15%] w-[600px] h-[600px] rounded-full bg-amber-500/5 blur-[140px] pointer-events-none" />
       <div className="absolute bottom-[-20%] left-[-15%] w-[500px] h-[500px] rounded-full bg-amber-600/5 blur-[120px] pointer-events-none" />

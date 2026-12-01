@@ -17,6 +17,7 @@ type ReportTab = 'trial-balance' | 'day-book' | 'cash-book' | 'bank-book' | 'out
 
 interface Props {
   onBackToDashboard: () => void;
+  initialTab?: ReportTab;
 }
 
 const TABS: Array<{ id: ReportTab; label: string }> = [
@@ -54,8 +55,8 @@ const NATURE_COLOR: Record<string, string> = {
   EXPENSE:   'text-orange-600 dark:text-orange-400',
 };
 
-export const AccountingReportsPage: React.FC<Props> = ({ onBackToDashboard }) => {
-  const [activeTab, setActiveTab] = useState<ReportTab>('trial-balance');
+export const AccountingReportsPage: React.FC<Props> = ({ onBackToDashboard, initialTab }) => {
+  const [activeTab, setActiveTab] = useState<ReportTab>(initialTab ?? 'trial-balance');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

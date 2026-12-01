@@ -16,6 +16,7 @@ use Controllers\MetalStockController;
 use Controllers\DailyBalanceController;
 use Controllers\CategoryController;
 use Controllers\CustomerController;
+use Controllers\ReminderController;
 use Controllers\StockTypeController;
 use Controllers\DailyTransactionController;
 use Controllers\SilverBullionController;
@@ -31,6 +32,7 @@ use Controllers\LedgerController;
 use Controllers\AccountingVoucherController;
 use Controllers\AccountingReportController;
 use Controllers\ReturnController;
+use Controllers\InvoiceHistoryController;
 use Controllers\UnitController;
 
 function registerRoutes(Router $router): void {
@@ -231,8 +233,13 @@ function registerRoutes(Router $router): void {
     $router->get('/api/v1/daily-balance/accounts-lookup', [DailyBalanceController::class, 'accountsLookup']);
     $router->get('/api/v1/daily-balance/export-all', [DailyBalanceController::class, 'exportAll']);
 
-    $router->get('/api/v1/invoices', [VoucherController::class, 'listVouchers']);
-    $router->get('/api/v1/invoices/{id}', [VoucherController::class, 'getVoucher']);
+$router->get('/api/v1/invoices', [VoucherController::class, 'listVouchers']);
+$router->get('/api/v1/invoices/{id}', [VoucherController::class, 'getVoucher']);
+
+// Invoice History Listing - reads from invoice_master/invoice_items (read-only)
+$router->get('/api/v1/invoice-history', [InvoiceHistoryController::class, 'list']);
+$router->get('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class, 'getById']);
+$router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class, 'delete']);
     $router->post('/api/v1/vouchers', [VoucherController::class, 'createVoucher']);
     $router->put('/api/v1/vouchers/{id}', [VoucherController::class, 'updateVoucher']);
     $router->delete('/api/v1/vouchers/{id}', [VoucherController::class, 'deleteVoucher']);
@@ -497,22 +504,28 @@ function registerRoutes(Router $router): void {
     // -------------------------------------------------------------
     $router->get('/api/v1/accounting-vouchers/open-invoices', [AccountingVoucherController::class, 'openInvoices']);
     $router->get('/api/v1/accounting-vouchers/next-no',       [AccountingVoucherController::class, 'nextVoucherNo']);
+    $router->get('/api/v1/accounting-vouchers/series',        [AccountingVoucherController::class, 'seriesList']);
+    $router->get('/api/v1/accounting-vouchers/purchase-meta', [AccountingVoucherController::class, 'purchaseMeta']);
     $router->get('/api/v1/accounting-vouchers/adjacent',      [AccountingVoucherController::class, 'adjacent']);
     $router->get('/api/v1/accounting-vouchers/branches',      [AccountingVoucherController::class, 'branches']);
     $router->get('/api/v1/accounting-vouchers/{id}',     [AccountingVoucherController::class, 'getById']);
     $router->get('/api/v1/accounting-vouchers',          [AccountingVoucherController::class, 'list']);
     $router->post('/api/v1/accounting-vouchers',         [AccountingVoucherController::class, 'create']);
     $router->put('/api/v1/accounting-vouchers/{id}',     [AccountingVoucherController::class, 'update']);
+    $router->patch('/api/v1/accounting-vouchers/{id}/cancel', [AccountingVoucherController::class, 'cancelInvoice']);
     $router->delete('/api/v1/accounting-vouchers/{id}',  [AccountingVoucherController::class, 'delete']);
 
     $router->get('/api/accounting-vouchers/open-invoices', [AccountingVoucherController::class, 'openInvoices']);
     $router->get('/api/accounting-vouchers/next-no',       [AccountingVoucherController::class, 'nextVoucherNo']);
+    $router->get('/api/accounting-vouchers/series',        [AccountingVoucherController::class, 'seriesList']);
+    $router->get('/api/accounting-vouchers/purchase-meta', [AccountingVoucherController::class, 'purchaseMeta']);
     $router->get('/api/accounting-vouchers/adjacent',      [AccountingVoucherController::class, 'adjacent']);
     $router->get('/api/accounting-vouchers/branches',      [AccountingVoucherController::class, 'branches']);
     $router->get('/api/accounting-vouchers/{id}',     [AccountingVoucherController::class, 'getById']);
     $router->get('/api/accounting-vouchers',          [AccountingVoucherController::class, 'list']);
     $router->post('/api/accounting-vouchers',         [AccountingVoucherController::class, 'create']);
     $router->put('/api/accounting-vouchers/{id}',     [AccountingVoucherController::class, 'update']);
+    $router->patch('/api/accounting-vouchers/{id}/cancel', [AccountingVoucherController::class, 'cancelInvoice']);
     $router->delete('/api/accounting-vouchers/{id}',  [AccountingVoucherController::class, 'delete']);
 
     // -------------------------------------------------------------
@@ -557,6 +570,29 @@ function registerRoutes(Router $router): void {
     $router->put('/api/units/{id}',           [UnitController::class, 'update']);
     $router->delete('/api/units/{id}',        [UnitController::class, 'delete']);
     $router->patch('/api/units/{id}/toggle',  [UnitController::class, 'toggleStatus']);
+
+    // -------------------------------------------------------------
+    // Reminders / Dates To Remember Routes
+    // -------------------------------------------------------------
+    $router->get('/api/v1/reminders/dashboard-summary', [ReminderController::class, 'dashboardSummary']);
+    $router->get('/api/v1/reminders',                   [ReminderController::class, 'list']);
+    $router->post('/api/v1/reminders',                  [ReminderController::class, 'create']);
+    $router->put('/api/v1/reminders/{id}',              [ReminderController::class, 'update']);
+    $router->patch('/api/v1/reminders/{id}/complete',   [ReminderController::class, 'complete']);
+    $router->patch('/api/v1/reminders/{id}/snooze',     [ReminderController::class, 'snooze']);
+    $router->patch('/api/v1/reminders/{id}/flag',       [ReminderController::class, 'toggleFlag']);
+    $router->patch('/api/v1/reminders/{id}/due-date',   [ReminderController::class, 'updateDueDate']);
+    $router->delete('/api/v1/reminders/{id}',           [ReminderController::class, 'delete']);
+
+    $router->get('/api/reminders/dashboard-summary',    [ReminderController::class, 'dashboardSummary']);
+    $router->get('/api/reminders',                      [ReminderController::class, 'list']);
+    $router->post('/api/reminders',                     [ReminderController::class, 'create']);
+    $router->put('/api/reminders/{id}',                 [ReminderController::class, 'update']);
+    $router->patch('/api/reminders/{id}/complete',      [ReminderController::class, 'complete']);
+    $router->patch('/api/reminders/{id}/snooze',        [ReminderController::class, 'snooze']);
+    $router->patch('/api/reminders/{id}/flag',          [ReminderController::class, 'toggleFlag']);
+    $router->patch('/api/reminders/{id}/due-date',      [ReminderController::class, 'updateDueDate']);
+    $router->delete('/api/reminders/{id}',              [ReminderController::class, 'delete']);
 
     // -------------------------------------------------------------
     // Sales Return & Purchase Return Routes

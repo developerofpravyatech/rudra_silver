@@ -18,8 +18,10 @@ import {
   fetchSaleRegisterById,
   updateSaleRegister,
   fetchSaleRegisterFilterOptions,
+  fetchItemsApi,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alert';
+import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
 
 interface SaleRegisterEditPageProps {
   recordId?: number;
@@ -55,6 +57,7 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
 
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [itemNames, setItemNames] = useState<string[]>([]);
   const [apiError, setApiError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState<Partial<SaleRegisterRecord>>({});
@@ -166,6 +169,18 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
         ? 'border-rose-500 focus:ring-rose-200'
         : 'border-slate-300 focus:border-blue-600 focus:ring-blue-100'
     }`;
+
+  useEffect(() => {
+    let active = true;
+    fetchItemsApi({ limit: 1000 })
+      .then((res: any) => {
+        if (!active) return;
+        const names = Array.from(new Set((res?.items || []).map((i: any) => i?.name).filter(Boolean)));
+        setItemNames(names as string[]);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   if (loading) {
     return (
@@ -305,13 +320,13 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Item Name <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="item_name"
+                <SearchableItemDropdown
                   value={formData.item_name || ''}
-                  onChange={(e) => handleFieldChange('item_name', e.target.value)}
+                  items={itemNames}
+                  onChange={(val) => handleFieldChange('item_name', val)}
                   onBlur={() => handleBlur('item_name')}
                   className={inputClass('item_name')}
+                  placeholder="e.g. Gold Ring"
                 />
                 {formErrors.item_name && (
                   <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.item_name}</p>

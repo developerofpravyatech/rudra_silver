@@ -287,6 +287,7 @@ class DashboardController {
                 $karigars = (int)$db->query("SELECT COUNT(*) FROM accounts WHERE account_type = 'KARIGAR'")->fetchColumn();
             }
             $items = (int)$db->query("SELECT COUNT(*) FROM items")->fetchColumn();
+            $stockCount = (int)$db->query("SELECT COUNT(*) FROM stock_status")->fetchColumn();
 
             // 2. Daily Balance Overview (Receipt, Payment, Closing Balance) for date range
             $openingCashBankStmt = $db->prepare("
@@ -471,6 +472,7 @@ class DashboardController {
                     'suppliers' => $suppliers,
                     'karigars'  => $karigars,
                     'items'     => $items,
+                    'stock'     => $stockCount,
                 ],
                 'daily_balance' => $dailySeries,
                 'account_summary' => [

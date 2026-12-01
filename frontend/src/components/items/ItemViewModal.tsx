@@ -126,7 +126,7 @@ export const ItemViewModal: React.FC<ItemViewModalProps> = ({ item, onClose }) =
           </div>
 
           {/* DYNAMIC DETAIL VIEW SELECTION DROPDOWN (4 OPTIONS) */}
-          <div className="flex items-center justify-between p-3.5 rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/80 to-indigo-50/60 shadow-2xs">
+          <div className="flex items-center justify-between p-3.5 rounded-xl border border-blue-200 dark:border-blue-500/25 bg-gradient-to-r from-blue-50/80 to-indigo-50/60 dark:from-blue-500/10 dark:to-indigo-500/10 shadow-2xs">
             <div className="flex items-center space-x-2 text-blue-900 font-bold text-xs">
               <Layers className="w-4 h-4 text-blue-600" />
               <span>Detail Configuration View</span>

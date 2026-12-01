@@ -184,7 +184,7 @@ export const SilverBullionAddPage: React.FC<SilverBullionAddPageProps> = ({ onBa
   const isCr = formData.transaction_type === 'CR';
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full space-y-6">
         {/* Header & Breadcrumb */}
         <div className="pb-4 border-b border-slate-200 dark:border-white/[0.08]">
@@ -584,7 +584,7 @@ export const SilverBullionAddPage: React.FC<SilverBullionAddPageProps> = ({ onBa
               <span>3. Accounting Flags & Remarks</span>
             </h2>
 
-            <div className="flex flex-wrap items-center gap-6 pt-1 text-xs font-semibold select-none">
+            <div className="flex flex-wrap items-center gap-6 pt-1 text-xs font-semibold">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

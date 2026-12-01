@@ -3,6 +3,7 @@ import { Search, Plus, RefreshCw, Edit2, Trash2, ChevronLeft, ChevronRight, File
 import { fetchKarigarIssues, fetchKarigarIssueFilterOptions, deleteKarigarIssue } from '../../services/api';
 import type { KarigarIssueRecord } from '../../types';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
 
 interface Props {
   onNavigateAdd: () => void;
@@ -40,8 +41,18 @@ export const KarigarIssueListPage: React.FC<Props> = ({ onNavigateAdd, onNavigat
   }, []);
 
   const handleDelete = async (r: KarigarIssueRecord) => {
-    if (!window.confirm(`Delete Issue "${r.voucher_no}"?`)) return;
-    try { await deleteKarigarIssue(r.id); load(); } catch (e: any) { alert(e.message); }
+    const ok = await confirmDelete(`Delete Issue "${r.voucher_no}"?`, 'Delete Karigar Issue?');
+    if (!ok) return;
+    const tid = notify.loading('Deleting issue...');
+    try {
+      await deleteKarigarIssue(r.id);
+      notify.dismiss(tid);
+      notify.success(`Karigar Issue "${r.voucher_no}" deleted.`);
+      load();
+    } catch (e: any) {
+      notify.dismiss(tid);
+      notify.error(e, 'Failed to delete issue.');
+    }
   };
 
   const buildReportOptions = async (): Promise<ReportPdfOptions> => {

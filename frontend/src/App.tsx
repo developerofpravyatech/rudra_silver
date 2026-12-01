@@ -8,6 +8,7 @@ import { ForgotPasswordPage } from './components/ForgotPasswordPage';
 import { ResetPasswordPage } from './components/ResetPasswordPage';
 import { TopNavbar } from './components/TopNavbar';
 import { Sidebar } from './components/Sidebar';
+import { Footer } from './components/Footer';
 import { MainDashboard } from './components/MainDashboard';
 import { PosBillingModal } from './components/PosBillingModal';
 import { AccountLedgerModal } from './components/AccountLedgerModal';
@@ -57,6 +58,7 @@ import { KarigarModulePage, KarigarAddPage, KarigarEditPage } from './components
 import { AccountGroupListPage } from './components/accountGroup';
 import { LedgerListPage, LedgerFormPage, LedgerBookPage } from './components/ledger';
 import { AccountingVoucherListPage, AccountingVoucherForm, AccountingReportsPage, ReturnsPage } from './components/accounting';
+import { RemindersPage } from './components/reminders/RemindersPage';
 import type { AccountingVoucherType } from './types';
 import { InventoryPage } from './components/InventoryPage';
 import { InvoiceHistoryPage } from './components/InvoiceHistoryPage';
@@ -65,10 +67,12 @@ import { ScaleConnectionPage } from './components/ScaleConnectionPage';
 import { PrinterSettingsPage } from './components/PrinterSettingsPage';
 import { UserManagementPage } from './components/UserManagementPage';
 import { SettingsPage } from './components/SettingsPage';
+import { NotFoundPage } from './components/NotFoundPage';
 import { useWeighingScale } from './hooks/useWeighingScale';
 import { fetchTodayRates, fetchDailySummary } from './services/api';
 import { DailyRates, DailySummary, BillingItem, AuthUser } from './types';
 import { Loader2 } from 'lucide-react';
+import { Toaster } from 'sonner';
 
 interface MainAppProps {
   currentUser: AuthUser | null;
@@ -101,6 +105,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
 
   const [activeTopTab, setActiveTopTab] = useState<string>('dashboard');
   const [activeSidebarTab, setActiveSidebarTab] = useState<string>('dashboard');
+  const [routeFound, setRouteFound] = useState(true);
 
   const pathToTab: Record<string, string> = {
     '/': 'dashboard',
@@ -145,20 +150,27 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     '/account-groups': 'account-groups',
     '/ledger-master': 'ledger-master',
     '/ledger/add': 'ledger-add',
+    '/cash-book': 'cash-book',
+    '/printer-settings': 'printer-settings',
+    '/accounts': 'customers',
     '/accounting-vouchers': 'accounting-vouchers',
+    '/accounting-vouchers/purchase': 'voucher-purchase',
     '/accounting-vouchers/receipt': 'voucher-receipt',
     '/accounting-vouchers/payment': 'voucher-payment',
     '/accounting-vouchers/contra': 'voucher-contra',
     '/accounting-vouchers/journal': 'voucher-journal',
     '/accounting-reports': 'accounting-reports',
     '/returns': 'returns',
+    '/reminders': 'reminders',
     '/scale-connection': 'scale-connection',
     '/settings': 'settings',
   };
 
   useEffect(() => {
     let tab = pathToTab[location.pathname];
+    let found = Boolean(tab);
     if (!tab) {
+      found = true;
       if (location.pathname.startsWith('/stock/edit/')) {
         tab = 'stock-edit';
       } else if (location.pathname === '/stock/add') {
@@ -221,14 +233,65 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
         tab = 'customers';
       } else {
         tab = 'dashboard';
+        found = false;
       }
     }
     setActiveSidebarTab(tab);
     setActiveTopTab(tab === 'dashboard' ? 'dashboard' : tab);
+    setRouteFound(found);
   }, [location.pathname]);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const functionKeyRoutes: Record<string, { tab: string; path: string }> = {
+      F1: { tab: 'ledger-master', path: '/ledger-master' },
+      F2: { tab: 'metal-stock', path: '/metal-stock' },
+      F3: { tab: 'daily-balance', path: '/daily-balance' },
+      F4: { tab: 'age-wise-list', path: '/age-wise-list' },
+      F5: { tab: 'transactions', path: '/transactions' },
+      F6: { tab: 'cash-book', path: '/cash-book' },
+      F7: { tab: 'silver-bullion', path: '/silver-bullion' },
+      F9: { tab: 'stock-list', path: '/stock-list' },
+    };
+    const ctrlKeyRoutes: Record<string, { tab: string; path: string }> = {
+      a: { tab: 'sale-register', path: '/sale-register' },
+      b: { tab: 'purchase-register', path: '/purchase-register' },
+      c: { tab: 'customer-profit-report', path: '/customer-profit-report' },
+    };
+    const handleShortcuts = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)) return;
+
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        // Keep native copy when the user has selected text.
+        if (key === 'c' && (window.getSelection()?.toString().length ?? 0) > 0) return;
+        const ctrlDestination = ctrlKeyRoutes[key];
+        if (!ctrlDestination) return;
+        e.preventDefault();
+        setActiveSidebarTab(ctrlDestination.tab);
+        navigate(ctrlDestination.path);
+        return;
+      }
+
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const destination = functionKeyRoutes[e.key];
+      if (!destination) return;
+      e.preventDefault();
+      setActiveSidebarTab(destination.tab);
+      navigate(destination.path);
+    };
+    window.addEventListener('keydown', handleShortcuts);
+    return () => window.removeEventListener('keydown', handleShortcuts);
+  }, [navigate]);
+
   const [activeVoucherType, setActiveVoucherType] = useState<string>('SALE');
   const [preloadedBillingItem, setPreloadedBillingItem] = useState<Partial<BillingItem> | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const { liveWeight, isConnected, connectScale } = useWeighingScale();
 
@@ -261,7 +324,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     'daily-balance': 'Daily Balance',
     'daily-balance-add': 'Add Daily Balance',
     'daily-balance-edit': 'Edit Daily Balance',
-    'transactions': 'Transaction',
+    'transactions': 'Daily Transaction',
     'transactions-add': 'Add Transaction',
     'transactions-edit': 'Edit Transaction',
     'silver-bullion': 'Silver Bullion',
@@ -269,6 +332,30 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     'silver-bullion-edit': 'Edit Silver Bullion',
     'party-ledgers': 'Party Ledgers',
     'accounting-vouchers': 'Accounting Vouchers',
+    'voucher-purchase': 'Purchase Voucher',
+    'voucher-receipt': 'Receipt Voucher',
+    'voucher-payment': 'Payment Voucher',
+    'voucher-contra': 'Contra Voucher',
+    'voucher-journal': 'Journal Voucher',
+    'accounting-voucher-view': 'Voucher Details',
+    'accounting-reports': 'Accounting Reports',
+    'reminders': 'Dates To Remember',
+    'cash-book': 'Cash Book',
+    'account-groups': 'Account Groups',
+    'purchase-register': 'Purchase Register',
+    'purchase-register-add': 'Add Purchase Entry',
+    'purchase-register-edit': 'Edit Purchase Entry',
+    'sale-register': 'Sale Register',
+    'sale-register-add': 'Add Sale Entry',
+    'sale-register-edit': 'Edit Sale Entry',
+    'customer-profit-report': 'Customer Profit Report',
+    'age-wise-list': 'Age Wise List',
+    karigar: 'Karigar',
+    'karigar-add': 'Add Karigar',
+    'karigar-edit': 'Edit Karigar',
+    'customer-add': 'Add Customer',
+    'customer-edit': 'Edit Customer',
+    returns: 'Returns',
     'ledger-master': 'Ledger Master',
     'ledger-add': 'Add Ledger',
     'ledger-edit': 'Edit Ledger',
@@ -282,15 +369,20 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
   };
 
   useEffect(() => {
+    if (!routeFound) {
+      document.title = 'Page Not Found | Rudra Silver';
+      return;
+    }
     const name = pageTitles[activeSidebarTab];
     document.title = name ? `${name} | Rudra Silver` : 'Rudra Silver';
-  }, [activeSidebarTab]);
+  }, [activeSidebarTab, routeFound]);
 
   const handleOpenBilling = (type: string = 'SALE', item?: Partial<BillingItem>) => {
     setActiveVoucherType(type);
     setPreloadedBillingItem(item || null);
     setActiveSidebarTab('new-billing');
     setActiveTopTab('billing');
+    navigate('/billing/new');
   };
 
   const handleDailyEntryVoucher = (type: string) => {
@@ -341,6 +433,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     setSelectedCategory(catName);
     setActiveSidebarTab('inventory');
     setActiveTopTab('inventory');
+    navigate('/inventory');
   };
 
   const renderMainContent = () => {
@@ -353,9 +446,16 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onOpenLedger={() => {
               setActiveSidebarTab('customers');
               setActiveTopTab('reports');
+              navigate('/customers');
             }}
-            onOpenWeighingModal={() => setActiveSidebarTab('silver-weighing')}
-            onOpenRateModal={() => setActiveSidebarTab('silver-rate')}
+            onOpenWeighingModal={() => {
+              setActiveSidebarTab('silver-weighing');
+              navigate('/silver-weighing');
+            }}
+            onOpenRateModal={() => {
+              setActiveSidebarTab('silver-rate');
+              navigate('/silver-rate');
+            }}
             onSelectCategory={handleSelectCategory}
           />
         );
@@ -371,6 +471,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
               setPreloadedBillingItem(null);
+              navigate('/');
             }}
             isInline={true}
           />
@@ -393,6 +494,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onClose={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
             isInline={true}
           />
@@ -530,6 +632,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onClose={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
             isInline={true}
           />
@@ -588,6 +691,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -598,6 +702,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onClose={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
             isInline={true}
           />
@@ -699,6 +804,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -995,6 +1101,15 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
           />
         );
 
+      case 'voucher-purchase':
+        return (
+          <AccountingVoucherForm
+            voucherType="PURCHASE"
+            onBack={() => { setActiveSidebarTab('accounting-vouchers'); navigate('/accounting-vouchers'); }}
+            onSuccess={() => { setActiveSidebarTab('accounting-vouchers'); navigate('/accounting-vouchers'); }}
+          />
+        );
+
       case 'voucher-receipt':
         return (
           <AccountingVoucherForm
@@ -1034,6 +1149,16 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
       case 'accounting-reports':
         return (
           <AccountingReportsPage
+            key="accounting-reports"
+            onBackToDashboard={() => { setActiveSidebarTab('dashboard'); navigate('/'); }}
+          />
+        );
+
+      case 'cash-book':
+        return (
+          <AccountingReportsPage
+            key="cash-book"
+            initialTab="cash-book"
             onBackToDashboard={() => { setActiveSidebarTab('dashboard'); navigate('/'); }}
           />
         );
@@ -1058,6 +1183,9 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
           />
         );
 
+      case 'reminders':
+        return <RemindersPage />;
+
       case 'age-wise-list':
         return (
           <AgeWiseModulePage
@@ -1075,6 +1203,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -1085,9 +1214,8 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             summary={summary}
             onOpenVoucher={handleDailyEntryVoucher}
             onOpenLedger={() => {
-              setActiveSidebarTab('party-ledgers');
-              setActiveTopTab('reports');
-              navigate('/party-ledgers');
+              setActiveSidebarTab('ledger-master');
+              navigate('/ledger-master');
             }}
           />
         );
@@ -1105,6 +1233,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -1118,6 +1247,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -1128,6 +1258,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -1139,6 +1270,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -1149,6 +1281,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');
+              navigate('/');
             }}
           />
         );
@@ -1163,8 +1296,14 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
               setActiveTopTab('reports');
               navigate('/party-ledgers');
             }}
-            onOpenWeighingModal={() => setActiveSidebarTab('silver-weighing')}
-            onOpenRateModal={() => setActiveSidebarTab('silver-rate')}
+            onOpenWeighingModal={() => {
+              setActiveSidebarTab('silver-weighing');
+              navigate('/silver-weighing');
+            }}
+            onOpenRateModal={() => {
+              setActiveSidebarTab('silver-rate');
+              navigate('/silver-rate');
+            }}
             onSelectCategory={handleSelectCategory}
           />
         );
@@ -1172,17 +1311,29 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#080a0d] text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none antialiased transition-colors duration-150">
+    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#080a0d] text-slate-900 dark:text-slate-100 flex flex-col font-sans antialiased transition-colors duration-150">
       {/* 1. Common Top Navbar (Always visible across all pages) */}
       <TopNavbar
         activeTopTab={activeTopTab}
         setActiveTopTab={(tab) => {
           setActiveTopTab(tab);
-          if (tab === 'dashboard') setActiveSidebarTab('dashboard');
+          if (tab === 'dashboard') {
+            setActiveSidebarTab('dashboard');
+            navigate('/');
+          }
           if (tab === 'billing') handleOpenBilling('SALE');
-          if (tab === 'inventory') setActiveSidebarTab('inventory');
-          if (tab === 'reports') setActiveSidebarTab('reports');
-          if (tab === 'settings') setActiveSidebarTab('settings');
+          if (tab === 'inventory') {
+            setActiveSidebarTab('inventory');
+            navigate('/inventory');
+          }
+          if (tab === 'reports') {
+            setActiveSidebarTab('reports');
+            navigate('/reports');
+          }
+          if (tab === 'settings') {
+            setActiveSidebarTab('settings');
+            navigate('/settings');
+          }
         }}
         rates={rates}
         liveWeight={liveWeight}
@@ -1204,33 +1355,66 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
           setActiveSidebarTab('inventory');
           setActiveTopTab('inventory');
         }}
-        onOpenRateModal={() => setActiveSidebarTab('silver-rate')}
+        onOpenRateModal={() => {
+          setActiveSidebarTab('silver-rate');
+          navigate('/silver-rate');
+        }}
         currentUser={currentUser}
         onLogout={onLogout}
+        onToggleSidebar={() => setSidebarOpen((o) => !o)}
         onOpenSettings={() => {
           setActiveSidebarTab('settings');
           setActiveTopTab('settings');
+          navigate('/settings');
         }}
       />
 
       {/* 2. Main Body with Left Sidebar + Content Area */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Common Left Vertical Sidebar (Always visible across all pages) */}
-        <Sidebar
-          activeTab={activeSidebarTab}
-          setActiveTab={(tab) => {
-            setActiveSidebarTab(tab);
-            if (tab === 'dashboard') setActiveTopTab('dashboard');
-            else if (tab === 'new-billing') setActiveTopTab('billing');
-            else if (tab === 'inventory' || tab === 'item-master' || tab === 'category-list') setActiveTopTab('inventory');
-            else if (tab === 'reports' || tab === 'customers' || tab === 'invoice-history' || tab === 'customer-profit-report' || tab === 'age-wise-list') setActiveTopTab('reports');
-            else if (tab === 'settings' || tab === 'printer-settings' || tab === 'user-management' || tab === 'scale-connection') setActiveTopTab('settings');
-          }}
-        />
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Mobile sidebar backdrop */}
+        {sidebarOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] lg:hidden"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Common Left Vertical Sidebar (drawer below lg, static on desktop) */}
+        <div
+          className={`fixed lg:static inset-y-0 left-0 z-50 h-full transform transition-transform duration-200 ease-out lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+            } lg:translate-x-0`}
+        >
+          <Sidebar
+            activeTab={activeSidebarTab}
+            setActiveTab={(tab) => {
+              setActiveSidebarTab(tab);
+              setSidebarOpen(false);
+              if (tab === 'dashboard') setActiveTopTab('dashboard');
+              else if (tab === 'new-billing') setActiveTopTab('billing');
+              else if (tab === 'inventory' || tab === 'item-master' || tab === 'category-list') setActiveTopTab('inventory');
+              else if (tab === 'reports' || tab === 'customers' || tab === 'invoice-history' || tab === 'customer-profit-report' || tab === 'age-wise-list') setActiveTopTab('reports');
+              else if (tab === 'settings' || tab === 'printer-settings' || tab === 'user-management' || tab === 'scale-connection') setActiveTopTab('settings');
+            }}
+          />
+        </div>
 
         {/* Dynamic Main Content Area */}
-        <main className="flex-1 flex flex-col overflow-y-auto bg-[#f4f6f9] dark:bg-[#080a0d] transition-colors duration-150">
-          {renderMainContent()}
+        <main className="flex-1 min-w-0 flex flex-col overflow-y-auto bg-[#f4f6f9] dark:bg-[#080a0d] transition-colors duration-150">
+          <div className="flex-1 flex flex-col min-w-0">
+            {routeFound ? (
+              renderMainContent()
+            ) : (
+              <NotFoundPage
+                onGoHome={() => {
+                  setActiveSidebarTab('dashboard');
+                  setActiveTopTab('dashboard');
+                  navigate('/');
+                }}
+              />
+            )}
+          </div>
+          <Footer />
         </main>
       </div>
     </div>
@@ -1270,7 +1454,7 @@ const AppRouter: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#080a0d] flex flex-col items-center justify-center gap-4 text-center select-none">
+      <div className="min-h-screen bg-[#080a0d] flex flex-col items-center justify-center gap-4 text-center">
         <div className="relative">
           <div className="w-16 h-16 rounded-full border-2 border-amber-500/20 border-t-amber-400 animate-spin" />
           <div className="absolute inset-0 flex items-center justify-center text-amber-400 font-bold text-xs">
@@ -1334,6 +1518,7 @@ export const App: React.FC = () => {
   return (
     <ThemeProvider>
       <AuthProvider>
+        <Toaster position="top-right" richColors closeButton duration={3000} />
         <AppRouter />
       </AuthProvider>
     </ThemeProvider>

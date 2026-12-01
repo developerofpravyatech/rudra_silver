@@ -524,8 +524,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
         <div className="fixed top-5 right-5 z-50 animate-in slide-in-from-top-3 duration-200">
           <div
             className={`px-4 py-3 rounded-xl shadow-lg border flex items-center space-x-3 text-sm font-semibold ${toastMessage.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
-                : 'bg-red-50 dark:bg-red-950/80 text-red-800 dark:text-red-200 border-red-300 dark:border-red-700'
+              ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+              : 'bg-red-50 dark:bg-red-950/80 text-red-800 dark:text-red-200 border-red-300 dark:border-red-700'
               }`}
           >
             {toastMessage.type === 'success' ? (
@@ -743,8 +743,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                 type="button"
                 onClick={() => setShowAdvFilter((v) => !v)}
                 className={`w-full py-1.5 px-3 rounded-xl border font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer ${showAdvFilter
-                    ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    : 'border-slate-300 dark:border-white/[0.1] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                  ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-slate-300 dark:border-white/[0.1] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
                   }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -896,7 +896,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
           <div className="pt-2 border-t border-slate-100 dark:border-white/[0.04]">
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10 gap-2 text-xs">
               {/* With Balance */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={withBalance}
@@ -911,7 +911,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* Opening */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={isOpening}
@@ -926,7 +926,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* All */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={isAllRecords}
@@ -943,7 +943,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* Hisab Final */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={hisabFinal}
@@ -958,7 +958,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* Without Transact */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={withoutTransact}
@@ -973,7 +973,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* Zero Balance */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={zeroBalance}
@@ -988,7 +988,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* Hisab Pending */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={hisabPending}
@@ -1003,7 +1003,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* Dia/Stn Balance */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={diaStnBalance}
@@ -1018,7 +1018,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* High Priority */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={highPriority}
@@ -1033,7 +1033,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
               </label>
 
               {/* With Last S/P/Hisab Date */}
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400">
                 <input
                   type="checkbox"
                   checked={withLastSpDate}
@@ -1057,8 +1057,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                 type="button"
                 onClick={() => setGroupWiseView((v) => !v)}
                 className={`px-3 py-1.5 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer ${groupWiseView
-                    ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
-                    : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
+                  ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                  : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
                   }`}
                 title="Toggle Group Wise View"
               >
@@ -1074,8 +1074,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                   setCurrentPage(1);
                 }}
                 className={`px-3 py-1.5 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer ${outstandingOnly
-                    ? 'border-emerald-500 bg-emerald-500 text-white shadow-xs'
-                    : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-emerald-400'
+                  ? 'border-emerald-500 bg-emerald-500 text-white shadow-xs'
+                  : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-emerald-400'
                   }`}
                 title="Filter positive outstanding balances"
               >
@@ -1099,8 +1099,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                 type="button"
                 onClick={() => setShowPayDateModal(true)}
                 className={`px-3 py-1.5 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer ${payFromDate || payToDate
-                    ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
+                  ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
                   }`}
                 title="Payment / Settlement date filter"
               >
@@ -1116,8 +1116,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                   setCurrentPage(1);
                 }}
                 className={`px-3 py-1.5 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer ${agentHpOnly
-                    ? 'border-purple-500 bg-purple-500 text-white shadow-xs'
-                    : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-purple-400'
+                  ? 'border-purple-500 bg-purple-500 text-white shadow-xs'
+                  : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-purple-400'
                   }`}
                 title="Filter Agent / High Priority accounts"
               >
@@ -1141,8 +1141,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                 type="button"
                 onClick={() => setShowBalDateModal(true)}
                 className={`px-3 py-1.5 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer ${balanceDate
-                    ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
+                  ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
                   }`}
                 title="Pick single balance date"
               >
@@ -1155,8 +1155,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                 type="button"
                 onClick={() => setShowAmountFilterModal(true)}
                 className={`px-3 py-1.5 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer ${minAmount || maxAmount
-                    ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
+                  ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#141824] text-slate-700 dark:text-slate-300 hover:border-amber-400'
                   }`}
                 title="Min / Max amount range filter"
               >
@@ -1312,16 +1312,7 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        {onNavigateEdit && (
-                          <button
-                            type="button"
-                            onClick={() => onNavigateEdit(r.id)}
-                            className="p-1 rounded text-slate-400 hover:text-blue-500 hover:bg-slate-100 dark:hover:bg-white/5 transition"
-                            title="Edit Record"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+
                         <button
                           type="button"
                           onClick={() => setDeletingItem(r)}
@@ -1409,8 +1400,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                       setConverterRate('95');
                     }}
                     className={`py-1.5 rounded-xl font-bold border transition ${converterMetal === 'SILVER'
-                        ? 'border-amber-500 bg-amber-500/10 text-amber-500'
-                        : 'border-slate-200 dark:border-white/[0.1]'
+                      ? 'border-amber-500 bg-amber-500/10 text-amber-500'
+                      : 'border-slate-200 dark:border-white/[0.1]'
                       }`}
                   >
                     Silver
@@ -1423,8 +1414,8 @@ export const DailyBalanceListPage: React.FC<DailyBalanceListPageProps> = ({
                       setConverterRate('7800');
                     }}
                     className={`py-1.5 rounded-xl font-bold border transition ${converterMetal === 'GOLD'
-                        ? 'border-amber-500 bg-amber-500/10 text-amber-500'
-                        : 'border-slate-200 dark:border-white/[0.1]'
+                      ? 'border-amber-500 bg-amber-500/10 text-amber-500'
+                      : 'border-slate-200 dark:border-white/[0.1]'
                       }`}
                   >
                     Gold

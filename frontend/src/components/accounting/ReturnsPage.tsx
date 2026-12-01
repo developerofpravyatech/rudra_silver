@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { RotateCcw, Plus, Trash2, Search, RefreshCw, AlertCircle, X, Save, Loader2, Printer, FileDown } from 'lucide-react';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
 import { reqDate, reqText, reqPositiveNum, nonNegNum, FieldErrors } from '../../utils/validation';
 import {
   fetchSaleReturns, createSaleReturn, deleteSaleReturn,
@@ -113,13 +114,18 @@ export const ReturnsPage: React.FC<Props> = () => {
   };
 
   const handleCancel = async (id: number) => {
-    if (!confirm('Cancel this return? This will reverse the accounting entries.')) return;
+    const ok = await confirmDelete('Cancel this return? This will reverse the accounting entries.', 'Cancel Return?');
+    if (!ok) return;
+    const tid = notify.loading('Cancelling return...');
     try {
       if (tab === 'sale') await deleteSaleReturn(id);
       else await deletePurchaseReturn(id);
+      notify.dismiss(tid);
+      notify.success('Return cancelled successfully.');
       load();
     } catch (e: any) {
-      alert(e.message || 'Failed to cancel return.');
+      notify.dismiss(tid);
+      notify.error(e, 'Failed to cancel return.');
     }
   };
 

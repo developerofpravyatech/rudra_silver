@@ -752,7 +752,7 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
 
               {/* P.D.C. */}
               <div className="flex items-center sm:pt-6">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 w-full">
+                <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 w-full">
                   <input
                     type="checkbox"
                     checked={isPdc}
@@ -791,7 +791,7 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
               </div>
             )}
 
-            <div className="overflow-x-visible">
+            <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-white/[0.03] border-y border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold">
@@ -945,7 +945,7 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                 />
               </div>
 
-              <div className="lg:col-span-6 grid grid-cols-3 gap-3 text-right">
+              <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-right">
                 <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20">
                   <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">Total Debit</div>
                   <div className="text-sm font-bold font-mono text-emerald-700 dark:text-emerald-400">

@@ -18,7 +18,7 @@ export const SilverBullionDetailModal: React.FC<SilverBullionDetailModalProps> =
   const isDr = item.transaction_type === 'DR' || item.fine_weight_dr > 0 || item.amount_dr > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 select-none">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white dark:bg-[#0e121a] border border-slate-200 dark:border-white/[0.1] rounded-2xl max-w-xl w-full p-6 space-y-5 shadow-2xl animate-in fade-in-50 zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/[0.08]">

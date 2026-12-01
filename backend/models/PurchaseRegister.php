@@ -349,15 +349,21 @@ class PurchaseRegister {
         ]);
 
         $id = (int)$db->lastInsertId();
-        $invTotal = max(0, (float)($data['amount'] ?? $data['purchase_value'] ?? 0));
+        $invTotal = self::resolveAmount($data);
         $gstAmt = max(0, (float)($data['gst_amount'] ?? 0));
         $paidAmt = min($invTotal, max(0, (float)($data['paid_amount'] ?? 0)));
         $outAmt = max(0, round($invTotal - $paidAmt, 2));
         $payStatus = $outAmt <= 0.01 ? 'PAID' : ($paidAmt > 0 ? 'PARTIAL' : 'UNPAID');
-        $db->prepare("UPDATE purchase_register SET gst_amount = :gst, paid_amount = :paid, outstanding_amount = :out, payment_status = :status WHERE id = :id")
-           ->execute(['gst' => $gstAmt, 'paid' => $paidAmt, 'out' => $outAmt, 'status' => $payStatus, 'id' => $id]);
+$db->prepare("UPDATE purchase_register SET gst_amount = :gst, paid_amount = :paid, outstanding_amount = :out, payment_status = :status WHERE id = :id")
+            ->execute(['gst' => $gstAmt, 'paid' => $paidAmt, 'out' => $outAmt, 'status' => $payStatus, 'id' => $id]);
+
+        // ── Integrated invoice generation (within same transaction) ──
+        self::generateInvoice($db, $id, $data);
+        // ------------------------------------------------------------
+
         self::postAccounting($id, $data);
         self::postInventoryAndDaily($id, $data);
+        self::updateDailyBalance($id, $data);
         $db->commit();
         return self::findById($id);
         } catch (Exception $e) {
@@ -481,7 +487,7 @@ class PurchaseRegister {
         ]);
 
         $merged = array_merge($existing, $data);
-        $newTotal = max(0, (float)($merged['amount'] ?? $merged['purchase_value'] ?? 0));
+        $newTotal = self::resolveAmount($merged);
         $paidAmt = (float)($existing['paid_amount'] ?? 0);
         if ($paidAmt > $newTotal + 0.01) {
             throw new Exception("Cannot update purchase invoice total (₹{$newTotal}) below already paid amount (₹{$paidAmt}).");
@@ -539,7 +545,7 @@ class PurchaseRegister {
     }
 
     private static function postAccounting(int $id, array $data): void {
-        $amt = max(0, (float)($data['amount'] ?? $data['purchase_value'] ?? 0));
+        $amt = self::resolveAmount($data);
         if ($amt <= 0) {
             throw new Exception('Purchase amount must be greater than zero.');
         }
@@ -571,6 +577,17 @@ class PurchaseRegister {
         \Services\AccountingEngine::postReference('PURCHASE_REGISTER', $id, $date, $entries, $narr);
     }
 
+    /**
+     * Resolve the invoice total consistently. Some older purchase-register rows
+     * store the payable value in purchase_value while amount is present as 0.
+     * Treat a zero amount as unset when purchase_value contains the actual total.
+     */
+    private static function resolveAmount(array $data): float {
+        $amount = (float)($data['amount'] ?? 0);
+        $purchaseValue = (float)($data['purchase_value'] ?? 0);
+        return max(0, $amount > 0 ? $amount : $purchaseValue);
+    }
+
     private static function nextVoucherNo(): string {
         $db = Database::getConnection();
         $prefix = 'PUR-' . date('Ymd') . '-';
@@ -588,7 +605,7 @@ class PurchaseRegister {
         $party = trim((string)($data['party_name'] ?? 'Cash Supplier'));
         $itemName = trim((string)($data['particular'] ?? $data['item_name'] ?? 'Purchase Item'));
         $itemCode = trim((string)($data['item_code'] ?? ''));
-        $amount = max(0, (float)($data['amount'] ?? $data['purchase_value'] ?? 0));
+        $amount = self::resolveAmount($data);
         $narration = 'Purchase ' . $voucherNo;
 
         \Services\InventoryPostingService::postMovement(
@@ -784,5 +801,138 @@ class PurchaseRegister {
             'total_amount'                => round($totalAmount, 2),
             'avg_rate'                    => $avgRate,
         ];
+    }
+
+    private static function generateInvoice($db, int $purchaseId, array $data): void {
+        $voucherNo = trim((string)($data['voucher_no'] ?? ''));
+        $voucherDate = $data['voucher_date'] ?? date('Y-m-d');
+        $partyName = trim((string)($data['party_name'] ?? ''));
+        $particular = trim((string)($data['particular'] ?? ''));
+        $series = $data['series'] ?? 'GST';
+
+        // Insert into invoice_master
+        $irStmt = $db->prepare('
+            INSERT INTO invoice_master (
+                invoice_no, invoice_type, invoice_date, party_id, reference_type, reference_id,
+                subtotal, discount, tax_amount, grand_total, paid_amount, outstanding_amount,
+                payment_status, narration, created_at
+            ) VALUES (
+                :invoice_no, :invoice_type, :invoice_date, :party_id, :reference_type, :reference_id,
+                :subtotal, :discount, :tax_amount, :grand_total, :paid_amount, :outstanding_amount,
+                :payment_status, :narration, NOW()
+            )
+        ');
+
+        $gstAmt = (float)($data['gst_amount'] ?? 0);
+        $taxableAmt = max(0, round(($data['amount'] ?? $data['purchase_value'] ?? 0) - $gstAmt, 2));
+
+        $irStmt->execute([
+            'invoice_no'        => $voucherNo,
+            'invoice_type'      => 'PURCHASE',
+            'invoice_date'      => $voucherDate,
+            'party_id'          => null,
+            'reference_type'    => 'PURCHASE_REGISTER',
+            'reference_id'      => $purchaseId,
+            'subtotal'          => $taxableAmt + $gstAmt,
+            'discount'          => $gstAmt,
+            'tax_amount'        => $gstAmt,
+            'grand_total'       => $taxableAmt + $gstAmt,
+            'paid_amount'       => $data['paid_amount'] ?? 0,
+            'outstanding_amount'=> max(0, round(($data['amount'] ?? $data['purchase_value'] ?? 0) - ($data['paid_amount'] ?? 0), 2)),
+            'payment_status'    => ($data['paid_amount'] ?? 0) <= 0.01 ? 'PAID' : (($data['paid_amount'] ?? 0) > 0 ? 'PARTIAL' : 'UNPAID'),
+            'narration'         => 'Purchase Invoice - ' . $voucherNo,
+        ]);
+
+        $invoiceId = (int)$db->lastInsertId();
+
+        // Insert into invoice_items
+        $iiStmt = $db->prepare('
+            INSERT INTO invoice_items (
+                invoice_id, item_id, item_name, description, quantity,
+                gold_weight, silver_weight, rate, making_charges, amount
+            ) VALUES (
+                :invoice_id, :item_id, :item_name, :description, :quantity,
+                :gold_weight, :silver_weight, :rate, :making_charges, :amount
+            )
+        ');
+
+        $iiStmt->execute([
+            'invoice_id'        => $invoiceId,
+            'item_id'           => 0,
+            'item_name'         => $particular,
+            'description'       => '',
+            'quantity'          => $data['pieces'] ?? 1,
+            'gold_weight'       => $data['gold_weight'] ?? 0,
+            'silver_weight'     => $data['silver_weight'] ?? 0,
+            'rate'              => 0,
+            'making_charges'    => 0,
+            'amount'            => $taxableAmt + $gstAmt,
+        ]);
+    }
+
+    private static function updateDailyBalance(int $id, array $data): void {
+        $row = self::findById($id);
+        $voucherNo = trim((string)($data['voucher_no'] ?? ($row['voucher_no'] ?? "#$id")));
+        $date = self::normalizeDate($data['voucher_date'] ?? null) ?: date('Y-m-d');
+        $partyName = trim((string)($data['party_name'] ?? 'Cash Supplier'));
+        $goldWeight = max(0, (float)($data['gold_weight'] ?? $row['gold_weight'] ?? 0));
+        $silverWeight = max(0, (float)($data['silver_weight'] ?? $row['silver_weight'] ?? 0));
+        $newAmount = max(0, (float)($data['amount'] ?? $data['purchase_value'] ?? 0));
+
+        $db = Database::getConnection();
+
+        // Check if daily balance record exists for this party name and date
+        $check = $db->prepare("
+            SELECT id, amount FROM daily_balance
+            WHERE account_name = :name AND balance_date = :bd
+        ");
+        $check->execute(['name' => $partyName, 'bd' => $date]);
+        $existing = $check->fetch(PDO::FETCH_ASSOC);
+
+        $goldFine = $goldWeight > 0 ? round($goldWeight * 0.900, 3) : 0;
+        $silverFine = $silverWeight > 0 ? round($silverWeight * 0.925, 3) : 0;
+
+        if ($existing) {
+            // Update existing record: subtract old amount, then add new amount
+            $oldRow = self::findById($id);
+            $oldAmount = max(0, (float)($oldRow['amount'] ?? $oldRow['purchase_value'] ?? 0));
+
+            $db->prepare("
+                UPDATE daily_balance SET
+                    amount = amount - :old_amount + :new_amount,
+                    gold_fine = gold_fine + :inc_gold_fine,
+                    silver_fine = silver_fine + :inc_silver_fine,
+                    gold_gross_weight = gold_gross_weight + :inc_gross_wt,
+                    silver_gross_weight = silver_gross_weight + :inc_silver_wt,
+                    updated_at = NOW()
+            ")->execute([
+                'old_amount' => $oldAmount,
+                'new_amount' => $newAmount,
+                'inc_gold_fine' => $goldFine,
+                'inc_silver_fine' => $silverFine,
+                'inc_gross_wt' => $goldWeight,
+                'inc_silver_wt' => $silverWeight,
+                'id' => (int)$existing['id'],
+            ]);
+        } else {
+            // Create new record
+            $db->prepare("
+                INSERT INTO daily_balance (
+                    party_id, account_name, balance_date, amount,
+                    gold_fine, silver_fine, gold_gross_weight, silver_gross_weight
+                ) VALUES (
+                    NULL, :name, :bd, :new_amount,
+                    :gf, :sf, :gw, :sw
+                )
+            ")->execute([
+                'name' => $partyName,
+                'bd' => $date,
+                'new_amount' => $newAmount,
+                'gf' => $goldFine,
+                'sf' => $silverFine,
+                'gw' => $goldWeight,
+                'sw' => $silverWeight,
+            ]);
+        }
     }
 }

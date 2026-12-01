@@ -2,7 +2,7 @@ import React from 'react';
 
 export const AuthBrandPanel: React.FC = () => {
   return (
-    <div className="hidden md:flex flex-col items-center justify-between bg-[#080a0f] p-10 border-r border-amber-500/15 relative overflow-hidden select-none">
+    <div className="hidden md:flex flex-col items-center justify-between bg-[#080a0f] p-10 border-r border-amber-500/15 relative overflow-hidden">
       {/* Background silk and light effects */}
       <div className="absolute inset-0 bg-gradient-to-br from-[#06080b] via-[#0d1017] to-[#050608] pointer-events-none" />
       <div className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-amber-500/10 blur-[90px] pointer-events-none" />

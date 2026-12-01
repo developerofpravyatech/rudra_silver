@@ -17,24 +17,13 @@ class VoucherController {
             $params = [];
             
             if (!empty($voucherType)) {
-                // Invoice History uses SALE and PURCHASE voucher types.
                 $allowedTypes = ['RECEIPT', 'PAYMENT', 'CONTRA', 'JOURNAL', 'SALE', 'PURCHASE'];
-                if (in_array($voucherType, $allowedTypes, true)) {
+                if (in_array($voucherType, $allowedTypes)) {
                     $conditions[] = 'v.voucher_type = :vtype';
                     $params[':vtype'] = $voucherType;
                 }
             }
-
-            // Dynamic search by invoice/voucher number, customer name or mobile.
-            if (!empty($_GET['search'])) {
-                $search = trim((string)$_GET['search']);
-                $conditions[] = '(CAST(v.voucher_no AS CHAR) LIKE :search_no OR a.name LIKE :search_account OR a.mobile LIKE :search_mobile)';
-                $like = '%' . $search . '%';
-                $params[':search_no'] = $like;
-                $params[':search_account'] = $like;
-                $params[':search_mobile'] = $like;
-            }
-
+            
             // Date-wise filtering
             if (!empty($_GET['from_date'])) {
                 $conditions[] = 'v.voucher_date >= :from_date';
@@ -54,7 +43,18 @@ class VoucherController {
                 }
             }
             
-            // Voucher number search
+            // Search by invoice/voucher number, party name, or mobile number.
+            if (!empty($_GET['search'])) {
+                $search = trim((string)$_GET['search']);
+                $conditions[] = "(CAST(v.voucher_no AS CHAR) LIKE :search_no OR COALESCE(v.series, '') LIKE :search_series OR COALESCE(a.name, '') LIKE :search_party OR COALESCE(a.mobile, '') LIKE :search_mobile)";
+                $searchLike = '%' . $search . '%';
+                $params[':search_no'] = $searchLike;
+                $params[':search_series'] = $searchLike;
+                $params[':search_party'] = $searchLike;
+                $params[':search_mobile'] = $searchLike;
+            }
+
+            // Backward-compatible exact voucher number filter.
             if (!empty($_GET['voucher_no'])) {
                 $conditions[] = 'v.voucher_no = :voucher_no';
                 $params[':voucher_no'] = (int)$_GET['voucher_no'];

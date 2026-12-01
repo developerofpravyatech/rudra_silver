@@ -27,7 +27,7 @@ export const AccountGroupSelectionPage: React.FC<AccountGroupSelectionPageProps>
   const [error, setError] = useState<string>('');
 
   useEffect(() => {
-    document.title = 'Age-wise-list | Rudra Silver';
+    document.title = 'Age Wise List | Rudra Silver';
   }, []);
 
   useEffect(() => {
@@ -158,16 +158,16 @@ export const AccountGroupSelectionPage: React.FC<AccountGroupSelectionPageProps>
                     key={group.id}
                     type="button"
                     onClick={() => handleGroupClick(group)}
-                    className="group w-full flex items-center gap-4 px-4 sm:px-5 py-4 text-left bg-white hover:bg-blue-50/70 border-l-[3px] border-l-transparent hover:border-l-blue-600 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                    className="group w-full flex items-center gap-4 px-4 sm:px-5 py-4 text-left bg-white dark:bg-transparent hover:bg-blue-50/70 dark:hover:bg-blue-500/10 border-l-[3px] border-l-transparent hover:border-l-blue-600 dark:hover:border-l-blue-400 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
                   >
                     {/* Group Icon */}
-                    <div className="w-10 h-10 shrink-0 rounded-xl bg-slate-100 group-hover:bg-blue-100 flex items-center justify-center text-slate-500 group-hover:text-blue-600 transition-all duration-200">
+                    <div className="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-white/[0.07] group-hover:bg-blue-100 dark:group-hover:bg-blue-500/15 flex items-center justify-center text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-300 transition-all duration-200">
                       <Layers className="w-5 h-5" />
                     </div>
 
                     {/* Group Details */}
                     <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-sm text-slate-800 group-hover:text-blue-700 transition-colors truncate">
+                      <div className="font-semibold text-sm text-slate-800 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-300 transition-colors truncate">
                         {group.name}
                       </div>
 
@@ -179,7 +179,7 @@ export const AccountGroupSelectionPage: React.FC<AccountGroupSelectionPageProps>
                     </div>
 
                     {/* Open Report */}
-                    <div className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 group-hover:text-blue-600 group-hover:bg-blue-100 transition-all duration-200">
+                    <div className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 dark:text-slate-600 group-hover:text-blue-600 dark:group-hover:text-blue-300 group-hover:bg-blue-100 dark:group-hover:bg-blue-500/15 transition-all duration-200">
                       <ArrowRight className="w-4 h-4" />
                     </div>
                   </button>

@@ -19,15 +19,22 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
+  Bell,
+  X,
 } from 'lucide-react';
 import { DailyRates } from '../types';
 import {
   fetchDashboardOverview,
   fetchInvoicesPaginated,
+  fetchInvoiceHistoryPaginated,
   fetchInvoiceDetail,
+  deleteInvoice,
+  fetchReminderDashboardSummary,
   type DashboardOverviewData,
+  type ReminderDashboardSummary,
 } from '../services/api';
 import { printInvoicePdf, downloadInvoicePdf } from '../utils/reportPdf';
+import { notify, confirmDelete } from '../utils/notify';
 import { InvoiceDetailModal } from './InvoiceDetailModal';
 
 interface MainDashboardProps {
@@ -97,65 +104,68 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
   const [hoveredSlice, setHoveredSlice] = useState<'cash' | 'bank' | 'others' | null>(null);
 
   // Recent Invoices (5 per page, matching /invoice-history)
-  const [invoices, setInvoices] = useState<Array<{
-    id: string;
-    rawId: number;
-    customer: string;
-    mobile: string;
-    dateTime: string;
-    itemsCount: number;
-    grossAmount: number;
-    gstAmount: number;
-    netAmount: number;
-    paymentMode: string;
-    status: 'Paid' | 'Pending';
-  }>>([]);
+  const [invoices, setInvoices] = useState<any[]>([]);
   const [invoicePage, setInvoicePage] = useState<number>(1);
   const [invoiceTotal, setInvoiceTotal] = useState<number>(0);
   const [invoicesLoading, setInvoicesLoading] = useState<boolean>(true);
   const [viewingInvoice, setViewingInvoice] = useState<any>(null);
   const [printSuccess, setPrintSuccess] = useState<string | null>(null);
 
-  const loadRecentInvoices = useCallback(async (page = invoicePage) => {
+  // Dates To Remember (Dashboard login reminder popup)
+  const [reminderSummary, setReminderSummary] = useState<ReminderDashboardSummary | null>(null);
+  const [reminderModalOpen, setReminderModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    fetchReminderDashboardSummary()
+      .then((res) => {
+        setReminderSummary(res);
+        const hasDue = (res.overdue_count || 0) + (res.due_today_count || 0) + (res.upcoming_count || 0) > 0;
+        if (hasDue && sessionStorage.getItem('rudra_reminders_dismissed') !== '1') {
+          setReminderModalOpen(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadRecentInvoices = useCallback(async () => {
     setInvoicesLoading(true);
     try {
-      const res = await fetchInvoicesPaginated(page, 5);
-      const mapped = res.items.map((it: any) => ({
-        id: String(it.voucher_no ? `INV-${it.voucher_no}` : `INV-${it.id}`),
-        rawId: Number(it.id),
-        customer: it.account_name || 'Walk-in Customer',
-        mobile: it.account_mobile || '-',
-        dateTime: it.voucher_date || it.created_at || '-',
-        itemsCount: Number(it.items_count || 1),
-        grossAmount: Number(it.gross_amount || it.net_amount || 0),
-        gstAmount: Number(it.gst_amount || 0),
-        netAmount: Number(it.net_amount || 0),
-        paymentMode: String(it.payment_mode || 'CASH'),
-        status: (String(it.payment_status || '').toUpperCase() === 'UNPAID' || String(it.payment_status || '').toUpperCase() === 'PENDING'
-          ? 'Pending'
-          : 'Paid') as 'Paid' | 'Pending',
-      }));
-      setInvoices(mapped);
-      setInvoiceTotal(res.total);
+      const res = await fetchInvoiceHistoryPaginated({ page: 1, limit: 10 });
+      setInvoices(Array.isArray(res?.items) ? res.items : []);
+      setInvoiceTotal(Number(res?.total || 0));
     } catch {
       setInvoices([]);
     } finally {
       setInvoicesLoading(false);
     }
-  }, [invoicePage]);
+  }, []);
+
+  const handleDeleteInvoice = async (rawId: number) => {
+    const ok = await confirmDelete('Are you sure you want to delete this invoice? This will reverse accounting entries.', 'Delete Invoice?');
+    if (!ok) return;
+    const tid = notify.loading('Deleting invoice...');
+    try {
+      await deleteInvoice(rawId);
+      notify.dismiss(tid);
+      notify.success('Invoice deleted successfully.');
+      await loadRecentInvoices();
+    } catch (e: any) {
+      notify.dismiss(tid);
+      notify.error(e, 'Failed to delete invoice.');
+    }
+  };
 
   useEffect(() => {
-    void loadRecentInvoices(invoicePage);
-  }, [invoicePage, loadRecentInvoices]);
+    void loadRecentInvoices();
+  }, [loadRecentInvoices]);
 
   const handlePrintInvoice = async (rawId: number, labelId: string) => {
     try {
       const invoiceData = await fetchInvoiceDetail(rawId);
       printInvoicePdf(invoiceData);
-      setPrintSuccess(`Invoice ${labelId} formatted for printing.`);
-      setTimeout(() => setPrintSuccess(null), 3500);
-    } catch {
-      alert('Failed to load invoice for printing.');
+      notify.success(`Invoice ${labelId} formatted for printing.`);
+    } catch (e: any) {
+      notify.error(e, 'Failed to load invoice for printing.');
     }
   };
 
@@ -163,8 +173,9 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
     try {
       const invoiceData = await fetchInvoiceDetail(rawId);
       downloadInvoicePdf(invoiceData);
-    } catch {
-      alert('Failed to download invoice PDF.');
+      notify.success('Invoice PDF downloaded.');
+    } catch (e: any) {
+      notify.error(e, 'Failed to download invoice PDF.');
     }
   };
 
@@ -172,12 +183,12 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
     try {
       const invoiceData = await fetchInvoiceDetail(rawId);
       setViewingInvoice(invoiceData);
-    } catch {
-      alert('Failed to load invoice details.');
+    } catch (e: any) {
+      notify.error(e, 'Failed to load invoice details.');
     }
   };
 
-  const totalInvoicePages = Math.max(1, Math.ceil(invoiceTotal / 5));
+  const totalInvoicePages = Math.max(1, Math.ceil(invoiceTotal / 10));
 
   const [ratePeriod, setRatePeriod] = useState<'7d' | '15d' | '30d' | '3m' | '6m' | '1y'>('30d');
 
@@ -198,7 +209,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
     void loadDashboard(fromDate, toDate);
   }, [fromDate, toDate, loadDashboard]);
 
-  const counts = data?.counts || { customers: 0, suppliers: 0, karigars: 0, items: 0 };
+  const counts = data?.counts || { customers: 0, suppliers: 0, karigars: 0, items: 0, stock: 0 };
   const dailySeries = data?.daily_balance || [];
   const accSummary = data?.account_summary || {
     cash: 0,
@@ -335,6 +346,20 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
     <div className="flex-1 p-4 md:p-6 space-y-4 max-w-[1700px] mx-auto w-full overflow-y-auto overflow-x-hidden bg-[#f4f7fc] dark:bg-[#080a0d]">
       {/* Top Date Range Filter & Refresh Bar */}
       <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          onClick={() => setReminderModalOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 transition cursor-pointer"
+        >
+          <Bell className="w-3.5 h-3.5" />
+          <span>Reminders</span>
+          {reminderSummary && (reminderSummary.overdue_count + reminderSummary.due_today_count) > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+              {reminderSummary.overdue_count + reminderSummary.due_today_count}
+            </span>
+          )}
+        </button>
+
         <div className="flex items-center gap-2 bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-xl px-3 py-1.5 shadow-xs">
           <Calendar className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
           <input
@@ -398,7 +423,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
 
           {/* Card 2: Total Suppliers */}
           <div
-            onClick={() => navigate('/accounts')}
+            onClick={() => navigate('/stock')}
             className="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-[#ecfdf5] via-[#f4fef9] to-[#d5fae5] dark:from-emerald-950/40 dark:to-emerald-900/20 border border-emerald-100/90 dark:border-emerald-500/20 shadow-sm hover:shadow-md transition cursor-pointer flex items-center gap-3.5 min-h-[120px]"
           >
             <div className="w-12 h-12 rounded-2xl bg-emerald-100/90 dark:bg-emerald-500/20 flex items-center justify-center text-[#16a34a] dark:text-emerald-400 shrink-0 shadow-xs">
@@ -406,10 +431,10 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
             </div>
             <div className="min-w-0 z-10">
               <div className="text-xs sm:text-[13px] font-semibold text-slate-600 dark:text-slate-300 truncate">
-                Total Suppliers
+                Total Stock
               </div>
               <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-0.5">
-                {loading && !data ? '—' : counts.suppliers.toLocaleString('en-IN')}
+                {loading && !data ? '—' : counts.stock.toLocaleString('en-IN')}
               </div>
             </div>
             <svg viewBox="0 0 200 40" className="absolute bottom-0 left-0 w-full h-7 opacity-40 pointer-events-none" preserveAspectRatio="none">
@@ -826,88 +851,62 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
             <thead>
               <tr className="bg-slate-100 dark:bg-[#0b0e14] text-slate-700 dark:text-slate-400 font-semibold text-[11px] uppercase border-b border-slate-200 dark:border-white/[0.08]">
-                <th className="px-2.5 py-2 whitespace-nowrap">Invoice #</th>
-                <th className="px-2.5 py-2 whitespace-nowrap">Customer Name</th>
-                <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Time</th>
-                <th className="px-2.5 py-2 text-center whitespace-nowrap">Items</th>
-                <th className="px-2.5 py-2 text-right whitespace-nowrap">Taxable (₹)</th>
-                <th className="px-2.5 py-2 text-right whitespace-nowrap">GST 3% (₹)</th>
-                <th className="px-2.5 py-2 text-right whitespace-nowrap">Net Total (₹)</th>
-                <th className="px-2.5 py-2 text-center whitespace-nowrap">Payment</th>
-                <th className="px-2.5 py-2 text-center whitespace-nowrap">Status</th>
-                <th className="px-2.5 py-2 text-center whitespace-nowrap">Actions</th>
+                <th className="p-3">Invoice No</th>
+                <th className="p-3">Party Name</th>
+                <th className="p-3">Date</th>
+                <th className="p-3 text-center">Type</th>
+                <th className="p-3 text-center">Items</th>
+                <th className="p-3 text-right">Taxable (₹)</th>
+                <th className="p-3 text-right">GST (₹)</th>
+                <th className="p-3 text-right">Total (₹)</th>
+                <th className="p-3 text-right">Paid (₹)</th>
+                <th className="p-3 text-right">Outstanding (₹)</th>
+                <th className="p-3 text-center">Status</th>
+                <th className="p-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04] font-mono">
               {invoicesLoading ? (
                 <tr>
-                  <td colSpan={10} className="py-6 text-center text-slate-400 font-sans">
-                    <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading invoices...
+                  <td colSpan={12} className="p-10 text-center">
+                    <Loader2 className="w-6 h-6 mx-auto animate-spin text-amber-500" />
+                    <p className="text-xs text-slate-500 mt-2">Loading invoices...</p>
                   </td>
                 </tr>
               ) : invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-6 text-center text-slate-400 font-sans">
-                    No invoices found.
-                  </td>
+                  <td colSpan={12} className="p-10 text-center text-slate-500">No invoices found.</td>
                 </tr>
               ) : (
-                invoices.map((inv) => (
-                  <tr key={inv.rawId} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition">
-                    <td className="px-2.5 py-2 font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap">{inv.id}</td>
-                    <td className="px-2.5 py-2 font-sans">
-                      <div className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">{inv.customer}</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{inv.mobile}</div>
+                invoices.map((invoice: any) => (
+                  <tr key={invoice.id || invoice.rawId} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition">
+                    <td className="p-3 font-sans font-semibold text-slate-900 dark:text-white">{invoice.voucher_no || invoice.invoice_no || '-'}</td>
+                    <td className="p-3 font-sans">
+                      <div className="font-semibold text-slate-900 dark:text-white">{invoice.account_name || invoice.party_name || 'Walk-in Customer'}</div>
+                      <div className="text-[10px] text-slate-500">{invoice.account_mobile || invoice.party_mobile || '-'}</div>
                     </td>
-                    <td className="px-2.5 py-2 text-slate-600 dark:text-slate-400 text-[11px] whitespace-nowrap">{inv.dateTime}</td>
-                    <td className="px-2.5 py-2 text-center text-slate-700 dark:text-slate-300">{inv.itemsCount}</td>
-                    <td className="px-2.5 py-2 text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">₹{inv.grossAmount.toFixed(2)}</td>
-                    <td className="px-2.5 py-2 text-right text-slate-500 dark:text-slate-400 whitespace-nowrap">₹{inv.gstAmount.toFixed(2)}</td>
-                    <td className="px-2.5 py-2 text-right font-bold text-slate-900 dark:text-white whitespace-nowrap">₹{inv.netAmount.toLocaleString()}</td>
-                    <td className="px-2.5 py-2 text-center font-sans whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-[#1a2130] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">
-                        {inv.paymentMode}
+                    <td className="p-3 text-slate-600 dark:text-slate-400 text-[11px]">{invoice.voucher_date || invoice.invoice_date || '-'}</td>
+                    <td className="p-3 text-center">{invoice.voucher_type || invoice.invoice_type || '-'}</td>
+                    <td className="p-3 text-center">{invoice.items_count ?? 0}</td>
+                    <td className="p-3 text-right">{Number(invoice.gross_amount ?? invoice.subtotal ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
+                    <td className="p-3 text-right">{Number(invoice.tax_amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
+                    <td className="p-3 text-right font-bold">{Number(invoice.net_amount ?? invoice.grand_total ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
+                    <td className="p-3 text-right">{Number(invoice.paid_amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
+                    <td className="p-3 text-right">{Number(invoice.outstanding_amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
+                    <td className="p-3 text-center font-sans">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${invoice.payment_status === 'PAID' ? 'bg-emerald-100 text-emerald-800' : invoice.payment_status === 'PARTIAL' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}>
+                        {invoice.payment_status || 'UNPAID'}
                       </span>
                     </td>
-                    <td className="px-2.5 py-2 text-center font-sans whitespace-nowrap">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${inv.status === 'Paid'
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-400 dark:border-emerald-500/30'
-                            : 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-400 dark:border-amber-500/30'
-                          }`}
-                      >
-                        {inv.status}
-                      </span>
-                    </td>
-                    <td className="px-2.5 py-2 text-center font-sans whitespace-nowrap">
+                    <td className="p-3 text-center font-sans">
                       <div className="flex items-center justify-center space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handlePrintInvoice(inv.rawId, inv.id)}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-amber-400 text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-300 transition cursor-pointer"
-                          title="Reprint Invoice"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadInvoicePdf(inv.rawId)}
-                          className="p-1.5 rounded-lg border border-amber-200 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition cursor-pointer"
-                          title="Download Invoice PDF"
-                        >
-                          <FileDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleViewInvoice(inv.rawId)}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-amber-400 text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-300 transition cursor-pointer"
-                          title="View Details"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
+                        <button type="button" onClick={() => handleViewInvoice(Number(invoice.id || invoice.rawId))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-blue-400 text-slate-600 hover:text-blue-700 transition" title="View">View</button>
+                        <button type="button" onClick={() => handlePrintInvoice(Number(invoice.id || invoice.rawId), String(invoice.voucher_no || invoice.invoice_no || ''))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-amber-400 text-slate-600 hover:text-amber-700 transition" title="Print">Print</button>
+                        <button type="button" onClick={() => handleDownloadInvoicePdf(Number(invoice.id || invoice.rawId))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-amber-400 text-slate-600 hover:text-amber-700 transition" title="PDF">PDF</button>
+                        <button type="button" onClick={() => handleDeleteInvoice(Number(invoice.id || invoice.rawId))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-rose-400 text-slate-600 hover:text-rose-700 transition" title="Delete">Del</button>
                       </div>
                     </td>
                   </tr>
@@ -949,6 +948,85 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
 
       {/* Exact Invoice Details Popup reused from /invoice-history */}
       <InvoiceDetailModal invoice={viewingInvoice} onClose={() => setViewingInvoice(null)} />
+
+      {/* Dates To Remember Login Popup */}
+      {reminderModalOpen && reminderSummary && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-2xl bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-amber-50/70 dark:bg-amber-500/10">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Dates To Remember</h3>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Overdue: <span className="font-bold text-rose-600 dark:text-rose-400">{reminderSummary.overdue_count}</span> •
+                    Due Today: <span className="font-bold text-amber-600 dark:text-amber-400">{reminderSummary.due_today_count}</span> •
+                    Upcoming (7d): <span className="font-bold text-emerald-600 dark:text-emerald-400">{reminderSummary.upcoming_count}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.setItem('rudra_reminders_dismissed', '1');
+                  setReminderModalOpen(false);
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.05]">
+              {reminderSummary.reminders.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400">No pending or upcoming reminders.</div>
+              ) : (
+                reminderSummary.reminders.map((r) => (
+                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        {r.party_name} <span className="text-[10px] font-mono text-slate-400 ml-1">({r.reminder_type.replace(/_/g, ' ')})</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{r.description}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`font-mono font-bold ${r.over_days > 0 ? 'text-rose-600 dark:text-rose-400' : r.over_days === 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                        {r.over_days > 0 ? `+${r.over_days}d overdue` : r.over_days === 0 ? 'Due Today' : `${Math.abs(r.over_days)}d left`}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                        {Number(r.amount || 0) > 0 ? formatINR(r.amount) : r.due_date}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.setItem('rudra_reminders_dismissed', '1');
+                  setReminderModalOpen(false);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+              >
+                Postpone
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReminderModalOpen(false);
+                  navigate('/reminders');
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm cursor-pointer"
+              >
+                Open Reminders
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

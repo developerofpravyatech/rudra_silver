@@ -162,7 +162,7 @@ export const TransactionAddPage: React.FC<TransactionAddPageProps> = ({ onBackTo
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#07090e] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full space-y-6">
         {/* Header with Breadcrumb */}
         <div className="pb-4 border-b border-slate-200 dark:border-white/[0.08]">
@@ -550,7 +550,7 @@ export const TransactionAddPage: React.FC<TransactionAddPageProps> = ({ onBackTo
             </div>
 
             <div className="flex items-center gap-4 pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold select-none">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold">
                 <input
                   type="checkbox"
                   name="is_undelivered"

@@ -3,6 +3,7 @@ import { Search, Plus, RefreshCw, Trash2, ChevronLeft, ChevronRight, PackageChec
 import { fetchKarigarReceives, fetchKarigarReceiveFilterOptions, deleteKarigarReceive } from '../../services/api';
 import type { KarigarReceiveRecord } from '../../types';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
 
 interface Props {
   onNavigateAdd: () => void;
@@ -33,8 +34,18 @@ export const KarigarReceiveListPage: React.FC<Props> = ({ onNavigateAdd }) => {
   }, []);
 
   const handleDelete = async (r: KarigarReceiveRecord) => {
-    if (!window.confirm(`Delete Receive "${r.voucher_no}"?`)) return;
-    try { await deleteKarigarReceive(r.id); load(); } catch (e: any) { alert(e.message); }
+    const ok = await confirmDelete(`Delete Receive "${r.voucher_no}"?`, 'Delete Karigar Receive?');
+    if (!ok) return;
+    const tid = notify.loading('Deleting receive...');
+    try {
+      await deleteKarigarReceive(r.id);
+      notify.dismiss(tid);
+      notify.success(`Karigar Receive "${r.voucher_no}" deleted.`);
+      load();
+    } catch (e: any) {
+      notify.dismiss(tid);
+      notify.error(e, 'Failed to delete receive.');
+    }
   };
 
   const buildReportOptions = async (): Promise<ReportPdfOptions> => {

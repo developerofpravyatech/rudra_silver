@@ -277,27 +277,27 @@ class SaleRegister {
             throw new Exception('Item Type is required.');
         }
 
-        $sql = "INSERT INTO sale_register (
-                    voucher_no, voucher_date, voucher_type, party_name, account_group,
-                    item_group, item_code, stamp, branch_name, login_name,
-                    register_type, item_name, particular, item_type, category, series,
-                    quality, weight, pieces, sale_value, return_weight,
-                    return_pieces, sale_return_value, gross_weight, net_weight, diamond_weight,
-                    stone_weight, tags, metal_pieces, gold_weight, silver_weight,
-                    amount, is_selected, is_approved, is_excluded, include_metal,
-                    is_sold, in_stock, net_value, is_active, remarks,
-                    created_at, updated_at
-                ) VALUES (
-                    :voucher_no, :voucher_date, :voucher_type, :party_name, :account_group,
-                    :item_group, :item_code, :stamp, :branch_name, :login_name,
-                    :register_type, :item_name, :particular, :item_type, :category, :series,
-                    :quality, :weight, :pieces, :sale_value, :return_weight,
-                    :return_pieces, :sale_return_value, :gross_weight, :net_weight, :diamond_weight,
-                    :stone_weight, :tags, :metal_pieces, :gold_weight, :silver_weight,
-                    :amount, :is_selected, :is_approved, :is_excluded, :include_metal,
-                    :is_sold, :in_stock, :net_value, :is_active, :remarks,
-                    NOW(), NOW()
-                )";
+$sql = "INSERT INTO sale_register (
+                voucher_no, voucher_date, voucher_type, party_name, account_group,
+                item_group, item_code, stamp, branch_name, login_name,
+                register_type, item_name, particular, item_type, category, series,
+                quality, weight, pieces, sale_value, return_weight,
+                return_pieces, sale_return_value, gross_weight, net_weight, diamond_weight,
+                stone_weight, tags, metal_pieces, gold_weight, silver_weight,
+                amount, is_selected, is_approved, is_excluded, include_metal,
+                is_sold, in_stock, net_value, is_active, remarks,
+                created_at, updated_at
+            ) VALUES (
+                :voucher_no, :voucher_date, :voucher_type, :party_name, :account_group,
+                :item_group, :item_code, :stamp, :branch_name, :login_name,
+                :register_type, :item_name, :particular, :item_type, :category, :series,
+                :quality, :weight, :pieces, :sale_value, :return_weight,
+                :return_pieces, :sale_return_value, :gross_weight, :net_weight, :diamond_weight,
+                :stone_weight, :tags, :metal_pieces, :gold_weight, :silver_weight,
+                :amount, :is_selected, :is_approved, :is_excluded, :include_metal,
+                :is_sold, :in_stock, :net_value, :is_active, :remarks,
+                NOW(), NOW()
+            )";
 
         $stmt = $db->prepare($sql);
         $stmt->execute([
@@ -352,6 +352,12 @@ class SaleRegister {
         $payStatus = $outAmt <= 0.01 ? 'PAID' : ($paidAmt > 0 ? 'PARTIAL' : 'UNPAID');
         $db->prepare("UPDATE sale_register SET gst_amount = :gst, paid_amount = :paid, outstanding_amount = :out, payment_status = :status WHERE id = :id")
            ->execute(['gst' => $gstAmt, 'paid' => $paidAmt, 'out' => $outAmt, 'status' => $payStatus, 'id' => $id]);
+
+        // ── Integrated invoice generation (within same transaction) ──
+        // Pass the transaction $db connection so all operations share the same transaction
+        self::generateInvoice($db, $id, $data, $invTotal, $gstAmt, $paidAmt, $outAmt, $payStatus);
+        // ------------------------------------------------------------
+
         self::postAccounting($id, $data);
         self::postInventoryAndDaily($id, $data);
         self::updateDailyBalance($id, $data);
@@ -492,6 +498,11 @@ class SaleRegister {
         }
         $gstAmt = max(0, (float)($merged['gst_amount'] ?? 0));
         $db->prepare("UPDATE sale_register SET gst_amount = :gst WHERE id = :id")->execute(['gst' => $gstAmt, 'id' => $id]);
+        
+        // Update invoice_master and invoice_items on edit
+        self::updateInvoice($db, $id, $data, $merged);
+        // -------------------------------------------------------
+
         \Services\VoucherAllocationService::recalculateInvoice('SALE_REGISTER', $id);
         $paidAmt = array_key_exists('paid_amount', $data)
             ? min($newTotal, max(0, (float)$data['paid_amount']))
@@ -502,6 +513,7 @@ class SaleRegister {
            ->execute(['paid' => $paidAmt, 'out' => $outAmt, 'status' => $payStatus, 'id' => $id]);
         self::postAccounting($id, $merged);
         self::postInventoryAndDaily($id, $merged);
+        self::updateDailyBalance($id, $data);
         $db->commit();
         return self::findById($id);
         } catch (Exception $e) {
@@ -525,12 +537,25 @@ class SaleRegister {
                 $db->rollBack();
                 return false;
             }
+
+            // Reverse invoice records
+            $db->prepare("UPDATE invoice_master SET payment_status = 'CANCELLED', updated_at = NOW() WHERE reference_type = 'SALE_REGISTER' AND reference_id = :id")
+               ->execute(['id' => $id]);
+            $db->prepare("UPDATE invoice_items SET updated_at = NOW() WHERE invoice_id IN (SELECT id FROM invoice_master WHERE reference_type = 'SALE_REGISTER' AND reference_id = :id)")
+               ->execute(['id' => $id]);
+
+            // Reverse ledger postings
+            \Services\AccountingEngine::reverseReference('SALE_REGISTER', $id);
+
+            // Reverse daily transactions
+            \Services\InventoryPostingService::reverseDaily('Sale', (string)$row['voucher_no']);
+
+            // Reverse daily balance effect
+            self::reverseDailyBalance($id);
+
             $stmt = $db->prepare("UPDATE sale_register SET deleted_at = NOW() WHERE id = :id AND deleted_at IS NULL");
             $stmt->execute(['id' => $id]);
             if ($stmt->rowCount() > 0) {
-                \Services\AccountingEngine::reverseReference('SALE_REGISTER', $id);
-                \Services\InventoryPostingService::reverseMovement('SALE_REGISTER', $id);
-                \Services\InventoryPostingService::reverseDaily('Sale', (string)$row['voucher_no']);
                 $db->commit();
                 return true;
             }
@@ -539,6 +564,48 @@ class SaleRegister {
         } catch (\Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
             throw new Exception($e->getMessage());
+        }
+    }
+
+    private static function reverseDailyBalance(int $id): void {
+        $db = Database::getConnection();
+        $row = self::findById($id);
+        if (!$row) return;
+
+        $voucherNo = trim((string)($row['voucher_no'] ?? ''));
+        $date = self::normalizeDate($row['voucher_date'] ?? null) ?: date('Y-m-d');
+        $partyName = trim((string)($row['party_name'] ?? 'Cash Customer'));
+
+        // Find and reverse the daily_balance record
+        $check = $db->prepare("SELECT id, amount FROM daily_balance WHERE account_name = :name AND balance_date = :bd");
+        $check->execute(['name' => $partyName, 'bd' => $date]);
+        $existing = $check->fetch(PDO::FETCH_ASSOC);
+
+        if ($existing) {
+            // Subtract the sale amount from daily balance
+            $oldAmount = max(0, (float)($row['amount'] ?? $row['sale_value'] ?? 0));
+            $goldWeight = max(0, (float)($row['gold_weight'] ?? 0));
+            $silverWeight = max(0, (float)($row['silver_weight'] ?? 0));
+            $goldFine = $goldWeight > 0 ? round($goldWeight * 0.900, 3) : 0;
+            $silverFine = $silverWeight > 0 ? round($silverWeight * 0.925, 3) : 0;
+
+            $db->prepare("
+                UPDATE daily_balance SET
+                    amount = amount - :old_amount,
+                    gold_fine = gold_fine - :inc_gold_fine,
+                    silver_fine = silver_fine - :inc_silver_fine,
+                    gold_gross_weight = gold_gross_weight - :inc_gross_wt,
+                    silver_gross_weight = silver_gross_weight - :inc_silver_wt,
+                    updated_at = NOW()
+                WHERE id = :id
+            ")->execute([
+                'old_amount' => $oldAmount,
+                'inc_gold_fine' => $goldFine,
+                'inc_silver_fine' => $silverFine,
+                'inc_gross_wt' => $goldWeight,
+                'inc_silver_wt' => $silverWeight,
+                'id' => (int)$existing['id'],
+            ]);
         }
     }
 
@@ -608,6 +675,155 @@ class SaleRegister {
         );
     }
 
+    private static function generateInvoice($db, int $saleId, array $data, float $invTotal, float $gstAmt, float $paidAmt, float $outAmt, string $payStatus): void {
+        $voucherNo = trim((string)($data['voucher_no'] ?? ''));
+        $voucherDate = $data['voucher_date'] ?? date('Y-m-d');
+        $partyName = trim((string)($data['party_name'] ?? ''));
+        $itemName = trim((string)($data['item_name'] ?? ''));
+        $itemType = trim((string)($data['item_type'] ?? ''));
+        $series = $data['series'] ?? 'GST';
+
+        // Insert into invoice_master
+        $irStmt = $db->prepare('
+            INSERT INTO invoice_master (
+                invoice_no, invoice_type, invoice_date, party_id, reference_type, reference_id,
+                subtotal, discount, tax_amount, grand_total, paid_amount, outstanding_amount,
+                payment_status, narration, created_at
+            ) VALUES (
+                :invoice_no, :invoice_type, :invoice_date, :party_id, :reference_type, :reference_id,
+                :subtotal, :discount, :tax_amount, :grand_total, :paid_amount, :outstanding_amount,
+                :payment_status, :narration, NOW()
+            )
+        ');
+
+        $irStmt->execute([
+            'invoice_no'        => $voucherNo,
+            'invoice_type'      => 'SALE',
+            'invoice_date'      => $voucherDate,
+            'party_id'          => null, // will be resolved later if party_id available
+            'reference_type'    => 'SALE_REGISTER',
+            'reference_id'      => $saleId,
+            'subtotal'          => $invTotal,
+            'discount'          => $gstAmt,
+            'tax_amount'        => $gstAmt,
+            'grand_total'       => $invTotal,
+            'paid_amount'       => $paidAmt,
+            'outstanding_amount'=> $outAmt,
+            'payment_status'    => $payStatus,
+            'narration'         => 'Sale Invoice - ' . $voucherNo,
+        ]);
+
+        $invoiceId = (int)$db->lastInsertId();
+
+        // Insert into invoice_items
+        $iiStmt = $db->prepare('
+            INSERT INTO invoice_items (
+                invoice_id, item_id, item_name, description, quantity,
+                gold_weight, silver_weight, rate, making_charges, amount
+            ) VALUES (
+                :invoice_id, :item_id, :item_name, :description, :quantity,
+                :gold_weight, :silver_weight, :rate, :making_charges, :amount
+            )
+        ');
+
+        $iiStmt->execute([
+            'invoice_id'        => $invoiceId,
+            'item_id'           => 0,
+            'item_name'         => $itemName,
+            'description'       => '',
+            'quantity'          => $data['pieces'] ?? 1,
+            'gold_weight'       => $data['gold_weight'] ?? 0,
+            'silver_weight'     => $data['silver_weight'] ?? 0,
+            'rate'              => 0,
+            'making_charges'    => 0,
+            'amount'            => $invTotal,
+        ]);
+    }
+    
+    private static function updateInvoice($db, int $saleId, array $originalData, array $mergedData): void {
+        $db = \Config\Database::getConnection();
+
+        // Upsert invoice_master record
+        $irStmt = $db->prepare('
+            INSERT INTO invoice_master (
+                invoice_no, invoice_type, invoice_date, party_id, reference_type, reference_id,
+                subtotal, discount, tax_amount, grand_total, paid_amount, outstanding_amount,
+                payment_status, narration, created_at, updated_at
+            ) VALUES (
+                :invoice_no, :invoice_type, :invoice_date, :party_id, :reference_type, :reference_id,
+                :subtotal, :discount, :tax_amount, :grand_total, :paid_amount, :outstanding_amount,
+                :payment_status, :narration, NOW(), NOW()
+            ) ON DUPLICATE KEY UPDATE
+                invoice_type = VALUES(invoice_type),
+                invoice_date = VALUES(invoice_date),
+                subtotal = VALUES(subtotal),
+                discount = VALUES(discount),
+                tax_amount = VALUES(tax_amount),
+                grand_total = VALUES(grand_total),
+                paid_amount = VALUES(paid_amount),
+                outstanding_amount = VALUES(outstanding_amount),
+                payment_status = VALUES(payment_status),
+                narration = VALUES(narration),
+                updated_at = NOW()
+        ');
+
+        $voucherNo = trim((string)($mergedData['voucher_no'] ?? $originalData['voucher_no'] ?? ''));
+        $voucherDate = $mergedData['voucher_date'] ?? $originalData['voucher_date'] ?? date('Y-m-d');
+        $invTotal = max(0, (float)($mergedData['amount'] ?? $mergedData['sale_value'] ?? 0));
+        $gstAmt = max(0, (float)($mergedData['gst_amount'] ?? $originalData['gst_amount'] ?? 0));
+
+        $irStmt->execute([
+            'invoice_no'        => $voucherNo,
+            'invoice_type'      => 'SALE',
+            'invoice_date'      => $voucherDate,
+            'party_id'          => null,
+            'reference_type'    => 'SALE_REGISTER',
+            'reference_id'      => $saleId,
+            'subtotal'          => $invTotal,
+            'discount'          => $gstAmt,
+            'tax_amount'        => $gstAmt,
+            'grand_total'       => $invTotal,
+            'paid_amount'       => 0,
+            'outstanding_amount'=> $invTotal,
+            'payment_status'    => 'UNPAID',
+            'narration'         => 'Sale Invoice - ' . $voucherNo,
+        ]);
+
+        $invoiceId = (int)$db->lastInsertId();
+
+        // Upsert invoice_items record
+        $iiStmt = $db->prepare('
+            INSERT INTO invoice_items (
+                invoice_id, item_id, item_name, description, quantity,
+                gold_weight, silver_weight, rate, making_charges, amount, updated_at
+            ) VALUES (
+                :invoice_id, :item_id, :item_name, :description, :quantity,
+                :gold_weight, :silver_weight, :rate, :making_charges, :amount, NOW()
+            ) ON DUPLICATE KEY UPDATE
+                item_name = VALUES(item_name),
+                description = VALUES(description),
+                quantity = VALUES(quantity),
+                gold_weight = VALUES(gold_weight),
+                silver_weight = VALUES(silver_weight),
+                rate = VALUES(rate),
+                making_charges = VALUES(making_charges),
+                amount = VALUES(amount)
+        ');
+
+        $iiStmt->execute([
+            'invoice_id'        => $invoiceId,
+            'item_id'           => 0,
+            'item_name'         => $mergedData['item_name'] ?? $originalData['item_name'] ?? '',
+            'description'       => '',
+            'quantity'          => $mergedData['pieces'] ?? $originalData['pieces'] ?? 1,
+            'gold_weight'       => $mergedData['gold_weight'] ?? $originalData['gold_weight'] ?? 0,
+            'silver_weight'     => $mergedData['silver_weight'] ?? $originalData['silver_weight'] ?? 0,
+            'rate'              => 0,
+            'making_charges'    => 0,
+            'amount'            => $invTotal,
+        ]);
+    }
+
     private static function updateDailyBalance(int $id, array $data): void {
         $row = self::findById($id);
         $voucherNo = trim((string)($data['voucher_no'] ?? ($row['voucher_no'] ?? "#$id")));
@@ -615,26 +831,29 @@ class SaleRegister {
         $partyName = trim((string)($data['party_name'] ?? 'Cash Customer'));
         $goldWeight = max(0, (float)($data['gold_weight'] ?? $row['gold_weight'] ?? 0));
         $silverWeight = max(0, (float)($data['silver_weight'] ?? $row['silver_weight'] ?? 0));
-        $amount = max(0, (float)($data['amount'] ?? $data['sale_value'] ?? 0));
+        $newAmount = max(0, (float)($data['amount'] ?? $data['sale_value'] ?? 0));
 
         $db = Database::getConnection();
 
         // Check if daily balance record exists for this party name and date
         $check = $db->prepare("
-            SELECT id FROM daily_balance
+            SELECT id, amount FROM daily_balance
             WHERE account_name = :name AND balance_date = :bd
         ");
         $check->execute(['name' => $partyName, 'bd' => $date]);
-        $existing = $check->fetchColumn();
+        $existing = $check->fetch(PDO::FETCH_ASSOC);
 
         $goldFine = $goldWeight > 0 ? round($goldWeight * 0.900, 3) : 0;
         $silverFine = $silverWeight > 0 ? round($silverWeight * 0.925, 3) : 0;
 
         if ($existing) {
-            // Update existing record
+            // Update existing record: subtract old amount, then add new amount
+            $oldRow = self::findById($id);
+            $oldAmount = max(0, (float)($oldRow['amount'] ?? $oldRow['sale_value'] ?? 0));
+
             $db->prepare("
                 UPDATE daily_balance SET
-                    amount = amount + :inc_amount,
+                    amount = amount - :old_amount + :new_amount,
                     gold_fine = gold_fine + :inc_gold_fine,
                     silver_fine = silver_fine + :inc_silver_fine,
                     gold_gross_weight = gold_gross_weight + :inc_gross_wt,
@@ -642,12 +861,13 @@ class SaleRegister {
                     updated_at = NOW()
                 WHERE id = :id
             ")->execute([
-                'inc_amount' => $amount,
+                'old_amount' => $oldAmount,
+                'new_amount' => $newAmount,
                 'inc_gold_fine' => $goldFine,
                 'inc_silver_fine' => $silverFine,
                 'inc_gross_wt' => $goldWeight,
                 'inc_silver_wt' => $silverWeight,
-                'id' => (int)$existing,
+                'id' => (int)$existing['id'],
             ]);
         } else {
             // Create new record
@@ -656,13 +876,13 @@ class SaleRegister {
                     party_id, account_name, balance_date, amount,
                     gold_fine, silver_fine, gold_gross_weight, silver_gross_weight
                 ) VALUES (
-                    NULL, :name, :bd, :amt,
+                    NULL, :name, :bd, :new_amount,
                     :gf, :sf, :gw, :sw
                 )
             ")->execute([
                 'name' => $partyName,
                 'bd' => $date,
-                'amt' => $amount,
+                'new_amount' => $newAmount,
                 'gf' => $goldFine,
                 'sf' => $silverFine,
                 'gw' => $goldWeight,

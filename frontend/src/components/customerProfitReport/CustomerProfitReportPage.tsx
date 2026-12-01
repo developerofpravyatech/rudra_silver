@@ -92,7 +92,7 @@ export const CustomerProfitReportPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    document.title = 'Customer-profit-report | Rudra Silver';
+    document.title = 'Customer Profit Report | Rudra Silver';
   }, []);
 
   const buildRequestParams = useCallback(
@@ -702,37 +702,37 @@ export const CustomerProfitReportPage: React.FC = () => {
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
                     <th
                       onClick={() => handleSort('account_name')}
-                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       A/c Name {renderSortIcon('account_name')}
                     </th>
                     <th
                       onClick={() => handleSort('sold_gold_weight')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Sold Gold Wt {renderSortIcon('sold_gold_weight')}
                     </th>
                     <th
                       onClick={() => handleSort('sold_silver_weight')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Sold Silver Wt {renderSortIcon('sold_silver_weight')}
                     </th>
                     <th
                       onClick={() => handleSort('profit_gold_fine')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Profit Gold Fine {renderSortIcon('profit_gold_fine')}
                     </th>
                     <th
                       onClick={() => handleSort('profit_silver_fine')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Profit Sil. Fine {renderSortIcon('profit_silver_fine')}
                     </th>
                     <th
                       onClick={() => handleSort('profit_in_amount')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Profit In Amount {renderSortIcon('profit_in_amount')}
                     </th>
@@ -789,55 +789,55 @@ export const CustomerProfitReportPage: React.FC = () => {
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
                     <th
                       onClick={() => handleSort('voucher_date')}
-                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Date {renderSortIcon('voucher_date')}
                     </th>
                     <th
                       onClick={() => handleSort('voucher_no')}
-                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Voucher Number {renderSortIcon('voucher_no')}
                     </th>
                     <th
                       onClick={() => handleSort('party_name')}
-                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Customer Name {renderSortIcon('party_name')}
                     </th>
                     <th
                       onClick={() => handleSort('item_name')}
-                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Item Name {renderSortIcon('item_name')}
                     </th>
                     <th
                       onClick={() => handleSort('gold_weight')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Gold Weight {renderSortIcon('gold_weight')}
                     </th>
                     <th
                       onClick={() => handleSort('silver_weight')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Silver Weight {renderSortIcon('silver_weight')}
                     </th>
                     <th
                       onClick={() => handleSort('profit_gold_fine')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Gold Profit Fine {renderSortIcon('profit_gold_fine')}
                     </th>
                     <th
                       onClick={() => handleSort('profit_silver_fine')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Silver Profit Fine {renderSortIcon('profit_silver_fine')}
                     </th>
                     <th
                       onClick={() => handleSort('profit_in_amount')}
-                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      className="px-4 py-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                     >
                       Profit Amount {renderSortIcon('profit_in_amount')}
                     </th>

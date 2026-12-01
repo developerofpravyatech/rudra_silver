@@ -694,7 +694,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
               <thead>
                 {viewMode === 'ACCOUNTING' && (
                   /* Option 1: Accounting Detail (Screenshot 1 & Screenshot 2) */
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap select-none">
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap">
                     <th className="py-3 px-2 text-center border-r border-slate-200 w-12">Sr. No.</th>
                     <th className="py-3 px-3 border-r border-slate-200 cursor-pointer hover:bg-slate-100 min-w-[160px]" onClick={() => handleSort('group_name')}>
                       <span>Group Name</span>{renderSortIndicator('group_name')}
@@ -723,7 +723,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
 
                 {viewMode === 'MRP' && (
                   /* Option 2: MRP Detail (Screenshot 3) */
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap select-none">
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap">
                     <th className="py-3 px-3 text-center border-r border-slate-200 w-12">Sr. No.</th>
                     <th className="py-3 px-3.5 border-r border-slate-200 cursor-pointer hover:bg-slate-100 min-w-[160px]" onClick={() => handleSort('group_name')}>
                       <span>Group Name</span>{renderSortIndicator('group_name')}
@@ -743,7 +743,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                 {viewMode === 'RETURN_EXCHANGE' && (
                   /* Option 3: Return/Exchange Policy (Screenshot 4: Return Less % and Exchange Less % as separate grouped table headings) */
                   <>
-                    <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap select-none">
+                    <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap">
                       <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-slate-200 w-12 align-middle">
                         Sr. No.
                       </th>
@@ -760,7 +760,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                         Action
                       </th>
                     </tr>
-                    <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-700 font-semibold text-xs whitespace-nowrap select-none">
+                    <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-700 font-semibold text-xs whitespace-nowrap">
                       {/* Return Less % sub-columns */}
                       <th className="py-2 px-2.5 text-right border-r border-slate-200 min-w-[80px]">Item</th>
                       <th className="py-2 px-2.5 text-right border-r border-slate-200 min-w-[80px]">Labour</th>
@@ -779,7 +779,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
 
                 {viewMode === 'TAG_GEN' && (
                   /* Option 4: Tag Gen Restriction / Card Point (Screenshot 5) */
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap select-none">
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap">
                     <th className="py-3 px-3 text-center border-r border-slate-200 w-12">Sr. No.</th>
                     <th className="py-3 px-3.5 border-r border-slate-200 cursor-pointer hover:bg-slate-100 min-w-[150px]" onClick={() => handleSort('group_name')}>
                       <span>Group Name</span>{renderSortIndicator('group_name')}
@@ -800,7 +800,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
 
                 {viewMode === 'STANDARD' && (
                   /* Standard Item List View */
-                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap select-none">
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap">
                     <th className="py-3 px-3 text-center border-r border-slate-200 w-12">Sr. No.</th>
                     <th className="py-3 px-3.5 border-r border-slate-200 cursor-pointer hover:bg-slate-100 min-w-[170px]" onClick={() => handleSort('name')}>
                       <span>Item Name</span>{renderSortIndicator('name')}
@@ -906,7 +906,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                     if (viewMode === 'ACCOUNTING') {
                       return (
                         <tr key={item.id} className="hover:bg-blue-50/30 transition-colors text-slate-800">
-                          <td className="py-2.5 px-2 text-center border-r border-slate-100 text-slate-400 font-mono text-xs">{srNo}</td>
+                          <td className="py-2.5 px-2 text-center border-r border-slate-100 text-slate-500 dark:text-slate-400 font-mono text-xs">{srNo}</td>
                           <td className="py-2.5 px-3 border-r border-slate-100 font-semibold text-slate-900">
                             {item.group_name || item.name}
                             {item.name && item.name !== item.group_name && (
@@ -952,7 +952,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                     if (viewMode === 'MRP') {
                       return (
                         <tr key={item.id} className="hover:bg-blue-50/30 transition-colors text-slate-800">
-                          <td className="py-2.5 px-3 text-center border-r border-slate-100 text-slate-400 font-mono text-xs">{srNo}</td>
+                          <td className="py-2.5 px-3 text-center border-r border-slate-100 text-slate-500 dark:text-slate-400 font-mono text-xs">{srNo}</td>
                           <td className="py-2.5 px-3.5 border-r border-slate-100 font-semibold text-slate-900">
                             {item.group_name || item.name}
                           </td>
@@ -981,7 +981,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                     if (viewMode === 'RETURN_EXCHANGE') {
                       return (
                         <tr key={item.id} className="hover:bg-blue-50/30 transition-colors text-slate-800">
-                          <td className="py-2.5 px-3 text-center border-r border-slate-100 text-slate-400 font-mono text-xs">{srNo}</td>
+                          <td className="py-2.5 px-3 text-center border-r border-slate-100 text-slate-500 dark:text-slate-400 font-mono text-xs">{srNo}</td>
                           <td className="py-2.5 px-3.5 border-r border-slate-100 font-semibold text-slate-900">{item.group_name || item.name}</td>
                           {/* Return Less % sub-columns */}
                           <td className="py-2.5 px-2.5 text-right border-r border-slate-100 font-mono bg-amber-50/20">{formatNumber(item.return_item_less_pct, 2)}%</td>
@@ -1004,7 +1004,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                     if (viewMode === 'TAG_GEN') {
                       return (
                         <tr key={item.id} className="hover:bg-blue-50/30 transition-colors text-slate-800">
-                          <td className="py-2.5 px-3 text-center border-r border-slate-100 text-slate-400 font-mono text-xs">{srNo}</td>
+                          <td className="py-2.5 px-3 text-center border-r border-slate-100 text-slate-500 dark:text-slate-400 font-mono text-xs">{srNo}</td>
                           <td className="py-2.5 px-3.5 border-r border-slate-100 font-semibold text-slate-900">{item.group_name || item.name}</td>
                           <td className="py-2.5 px-3 font-mono font-bold text-blue-700 border-r border-slate-100">{item.code || item.tag_prefix || '—'}</td>
                           <td className="py-2.5 px-3 border-r border-slate-100 text-slate-800">{item.stamp_name || '—'}</td>
@@ -1032,7 +1032,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
                     {/* 5. Standard View Row */ }
                     return (
                       <tr key={item.id} className="hover:bg-blue-50/30 transition-colors text-slate-800">
-                        <td className="py-3 px-2.5 text-center border-r border-slate-100 text-slate-400 font-mono text-xs">{srNo}</td>
+                        <td className="py-3 px-2.5 text-center border-r border-slate-100 text-slate-500 dark:text-slate-400 font-mono text-xs">{srNo}</td>
                         <td className="py-3 px-3.5 border-r border-slate-100 font-semibold text-slate-900">
                           {item.name || item.group_name}
                           {item.default_item && (

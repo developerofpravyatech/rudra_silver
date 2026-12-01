@@ -60,7 +60,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onGoRegister, onGoForgotPa
   };
 
   return (
-    <div className="min-h-screen bg-[#06080b] flex items-center justify-center p-4 relative overflow-hidden select-none">
+    <div className="min-h-screen bg-[#06080b] flex items-center justify-center p-4 relative overflow-hidden">
       {/* Background ambient glow */}
       <div className="absolute top-[-20%] left-[-15%] w-[600px] h-[600px] rounded-full bg-amber-500/5 blur-[140px] pointer-events-none" />
       <div className="absolute bottom-[-20%] right-[-15%] w-[500px] h-[500px] rounded-full bg-amber-600/5 blur-[120px] pointer-events-none" />
@@ -181,7 +181,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onGoRegister, onGoForgotPa
 
               {/* Remember Me & Forgot Password Row */}
               <div className="flex items-center justify-between text-xs pt-1">
-                <label className="flex items-center gap-2 cursor-pointer select-none text-slate-600 dark:text-slate-400">
+                <label className="flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-400">
                   <input
                     type="checkbox"
                     checked={rememberMe}
