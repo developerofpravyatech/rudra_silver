@@ -12,8 +12,11 @@ class Ledger {
         $params = [];
 
         if (!empty($filters['search'])) {
-            $where[] = '(l.ledger_name LIKE :search OR l.ledger_code LIKE :search OR l.mobile LIKE :search)';
-            $params['search'] = '%' . $filters['search'] . '%';
+            $where[] = '(l.ledger_name LIKE :search1 OR l.ledger_code LIKE :search2 OR l.mobile LIKE :search3)';
+            $q = '%' . $filters['search'] . '%';
+            $params['search1'] = $q;
+            $params['search2'] = $q;
+            $params['search3'] = $q;
         }
         if (!empty($filters['group_id'])) {
             $where[] = 'l.group_id = :group_id';

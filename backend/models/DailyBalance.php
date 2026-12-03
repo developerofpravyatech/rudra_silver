@@ -54,14 +54,19 @@ class DailyBalance {
 
         // City filter
         if (!empty($filters['city']) && $filters['city'] !== 'all' && $filters['city'] !== 'ALL' && $filters['city'] !== 'ALL CITY') {
-            $where[] = '(db.city = :f_city OR acc.city = :f_city OR cust.City = :f_city)';
-            $params['f_city'] = trim($filters['city']);
+            $where[] = '(db.city = :f_city1 OR acc.city = :f_city2 OR cust.City = :f_city3)';
+            $cityVal = trim($filters['city']);
+            $params['f_city1'] = $cityVal;
+            $params['f_city2'] = $cityVal;
+            $params['f_city3'] = $cityVal;
         }
 
         // State filter (via joined accounts / customer)
         if (!empty($filters['state']) && $filters['state'] !== 'all' && $filters['state'] !== 'ALL' && $filters['state'] !== 'ALL STATE') {
-            $where[] = '(acc.state = :f_state OR cust.Country = :f_state)';
-            $params['f_state'] = trim($filters['state']);
+            $where[] = '(acc.state = :f_state1 OR cust.Country = :f_state2)';
+            $stateVal = trim($filters['state']);
+            $params['f_state1'] = $stateVal;
+            $params['f_state2'] = $stateVal;
         }
 
         // Location filter (via customer)

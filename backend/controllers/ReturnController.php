@@ -22,8 +22,12 @@ class ReturnController {
         $where = ['deleted_at IS NULL'];
         $params = [];
         if (!empty($_GET['search'])) {
-            $where[] = '(return_no LIKE :s OR party_name LIKE :s OR item_name LIKE :s OR original_voucher_no LIKE :s)';
-            $params['s'] = '%' . trim($_GET['search']) . '%';
+            $where[] = '(return_no LIKE :s1 OR party_name LIKE :s2 OR item_name LIKE :s3 OR original_voucher_no LIKE :s4)';
+            $q = '%' . trim($_GET['search']) . '%';
+            $params['s1'] = $q;
+            $params['s2'] = $q;
+            $params['s3'] = $q;
+            $params['s4'] = $q;
         }
         if (!empty($_GET['from'])) {
             $where[] = 'return_date >= :from';

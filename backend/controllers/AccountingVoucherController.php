@@ -42,8 +42,11 @@ class AccountingVoucherController {
             $params['to'] = $_GET['to'];
         }
         if (!empty($_GET['search'])) {
-            $where[] = '(v.narration LIKE :search OR v.voucher_no LIKE :search OR a.name LIKE :search)';
-            $params['search'] = '%' . $_GET['search'] . '%';
+            $where[] = '(v.narration LIKE :search1 OR v.voucher_no LIKE :search2 OR a.name LIKE :search3)';
+            $q = '%' . $_GET['search'] . '%';
+            $params['search1'] = $q;
+            $params['search2'] = $q;
+            $params['search3'] = $q;
         }
 
         $page = max(1, (int)($_GET['page'] ?? 1));

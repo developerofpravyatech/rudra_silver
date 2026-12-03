@@ -12,8 +12,10 @@ class AccountGroup {
         $params = [];
 
         if (!empty($filters['search'])) {
-            $where[] = '(ag.name LIKE :search OR ag.code LIKE :search)';
-            $params['search'] = '%' . $filters['search'] . '%';
+            $where[] = '(ag.name LIKE :search1 OR ag.code LIKE :search2)';
+            $q = '%' . $filters['search'] . '%';
+            $params['search1'] = $q;
+            $params['search2'] = $q;
         }
         if (!empty($filters['nature'])) {
             $where[] = 'ag.nature = :nature';

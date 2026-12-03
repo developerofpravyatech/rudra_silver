@@ -303,8 +303,10 @@ class VoucherAllocationService {
         $params = [];
 
         if (!empty($filters['search'])) {
-            $where[] = '(voucher_no LIKE :s OR party_name LIKE :s)';
-            $params['s'] = '%' . trim($filters['search']) . '%';
+            $where[] = '(voucher_no LIKE :s1 OR party_name LIKE :s2)';
+            $q = '%' . trim($filters['search']) . '%';
+            $params['s1'] = $q;
+            $params['s2'] = $q;
         }
         if (!empty($filters['payment_status'])) {
             $where[] = 'payment_status = :ps';
