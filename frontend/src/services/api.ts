@@ -51,6 +51,25 @@ export interface DashboardOverviewData {
     bank_pct: number;
     others_pct: number;
   };
+  transaction_summary?: {
+    total: number;
+    total_count: number;
+    items: Array<{
+      key: string;
+      label: string;
+      amount: number;
+      count: number;
+      pct: number;
+      color: string;
+    }>;
+  };
+  today_daily_balance?: {
+    date: string;
+    opening_balance: number;
+    today_debit: number;
+    today_credit: number;
+    closing_balance: number;
+  };
   recent_vouchers: Array<{
     id: number;
     voucher_date: string;
@@ -1643,6 +1662,27 @@ export async function fetchCustomerByIdApi(id: number): Promise<CustomerRecord> 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.message || err.detail || `Failed to load customer #${id}.`);
+  }
+  return res.json();
+}
+
+export async function checkCustomerDuplicatesApi(params: {
+  mobile?: string;
+  phone?: string;
+  email?: string;
+  exclude?: number;
+}): Promise<{ valid: boolean; duplicates: Record<string, string> }> {
+  const qs = new URLSearchParams();
+  if (params.mobile) qs.set('mobile', params.mobile);
+  if (params.phone) qs.set('phone', params.phone);
+  if (params.email) qs.set('email', params.email);
+  if (params.exclude) qs.set('exclude', String(params.exclude));
+  const res = await fetch(`/api/customers/check-duplicate?${qs.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || 'Failed to check customer duplicates.');
   }
   return res.json();
 }
@@ -3427,4 +3467,79 @@ export async function fetchInvoiceStatusReport(type: 'SALE' | 'PURCHASE', params
   if (!res.ok) throw new Error('Failed to load invoice status report.');
   const json = await res.json();
   return Array.isArray(json.data) ? json.data : [];
+}
+
+
+// ---------------- WhatsApp Gateway ----------------
+export interface WhatsAppStatus {
+  connected: boolean;
+  status: 'qr' | 'connecting' | 'open' | 'disconnected' | string;
+  phone?: string;
+  panelUrl?: string;
+  apiKey?: string;
+  qr?: string | null;
+  message?: string;
+}
+
+export async function fetchWhatsAppStatus(): Promise<WhatsAppStatus> {
+  const res = await fetch(`${API_BASE}/whatsapp/status`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch WhatsApp status.');
+  return res.json();
+}
+
+export async function fetchWhatsAppQr(): Promise<{ qr: string | null; status: string; connected: boolean }> {
+  const res = await fetch(`${API_BASE}/whatsapp/qr`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('Failed to fetch WhatsApp QR.');
+  return res.json();
+}
+
+export async function whatsappTest(): Promise<WhatsAppStatus> {
+  const res = await fetch(`${API_BASE}/whatsapp/test`, { method: 'POST', headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('WhatsApp test failed.');
+  return res.json();
+}
+
+export async function whatsappDisconnect(): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/whatsapp/disconnect`, { method: 'POST', headers: getAuthHeaders() });
+  if (!res.ok) throw new Error('WhatsApp disconnect failed.');
+  return res.json();
+}
+
+export async function whatsappSend(to: string, message: string): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/whatsapp/send`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ to, message }),
+  });
+  if (!res.ok) throw new Error('WhatsApp send failed.');
+  return res.json();
+}
+
+export async function whatsappShareDocument(params: {
+  to: string;
+  message: string;
+  pdfBase64?: string;
+  fileName?: string;
+}): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/whatsapp/share-document`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) throw new Error('WhatsApp document share failed.');
+  return res.json();
+}
+
+export async function whatsappUpdateConfig(updates: {
+  panelUrl?: string;
+  apiKey?: string;
+  enabled?: boolean;
+}): Promise<WhatsAppStatus> {
+  const res = await fetch(`${API_BASE}/whatsapp/config`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) throw new Error('WhatsApp config update failed.');
+  return res.json();
 }

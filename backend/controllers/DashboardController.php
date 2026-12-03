@@ -396,6 +396,54 @@ class DashboardController {
             }
             $accTotal = $cashBal + $bankBal + $othersBal;
 
+            // 3b. Total Transaction Wise Summary (for selected date range)
+            $txStmt = $db->prepare("
+                SELECT UPPER(voucher_type) AS vtype,
+                       COUNT(*) AS cnt,
+                       COALESCE(SUM(net_amount), 0) AS amt
+                FROM vouchers
+                WHERE deleted_at IS NULL
+                  AND COALESCE(status, 'ACTIVE') != 'CANCELLED'
+                  AND voucher_date BETWEEN :from AND :to
+                GROUP BY UPPER(voucher_type)
+            ");
+            $txStmt->execute(['from' => $from, 'to' => $to]);
+            $txMap = [];
+            foreach ($txStmt->fetchAll(PDO::FETCH_ASSOC) as $tr) {
+                $txMap[$tr['vtype']] = [
+                    'count'  => (int)$tr['cnt'],
+                    'amount' => round((float)$tr['amt'], 2),
+                ];
+            }
+
+            $txDefs = [
+                'SALES'    => ['label' => 'Sales',    'color' => '#1d72f3'],
+                'PURCHASE' => ['label' => 'Purchase', 'color' => '#8b5cf6'],
+                'RECEIPT'  => ['label' => 'Receipt',  'color' => '#16a34a'],
+                'PAYMENT'  => ['label' => 'Payment',  'color' => '#ef4444'],
+                'CONTRA'   => ['label' => 'Contra',   'color' => '#06b6d4'],
+                'JOURNAL'  => ['label' => 'Journal',  'color' => '#f59e0b'],
+            ];
+            $txTotal = 0.0;
+            $txTotalCount = 0;
+            foreach ($txDefs as $k => $meta) {
+                $txTotal += $txMap[$k]['amount'] ?? 0.0;
+                $txTotalCount += $txMap[$k]['count'] ?? 0;
+            }
+            $txItems = [];
+            foreach ($txDefs as $k => $meta) {
+                $amt = $txMap[$k]['amount'] ?? 0.0;
+                $cnt = $txMap[$k]['count'] ?? 0;
+                $txItems[] = [
+                    'key'    => strtolower($k),
+                    'label'  => $meta['label'],
+                    'amount' => round($amt, 2),
+                    'count'  => $cnt,
+                    'pct'    => $txTotal > 0 ? round(($amt / $txTotal) * 100, 1) : 0,
+                    'color'  => $meta['color'],
+                ];
+            }
+
             // 4. Recent Vouchers (Receipt, Payment, Contra, Journal)
             $recentStmt = $db->query("
                 SELECT v.id, v.voucher_date, v.voucher_type, v.voucher_no, v.series,
@@ -484,6 +532,60 @@ class DashboardController {
                     'bank_pct'   => $accTotal > 0 ? round(($bankBal / $accTotal) * 100, 1) : 0,
                     'others_pct' => $accTotal > 0 ? round(($othersBal / $accTotal) * 100, 1) : 0,
                 ],
+                'transaction_summary' => [
+                    'total'       => round($txTotal, 2),
+                    'total_count' => $txTotalCount,
+                    'items'       => $txItems,
+                ],
+                'today_daily_balance' => (function () use ($db) {
+                    $today = date('Y-m-d');
+                    $obTodayStmt = $db->prepare("
+                        SELECT COALESCE(SUM(
+                            CASE WHEN l.opening_balance_type = 'CR' THEN -l.opening_balance ELSE l.opening_balance END
+                        ), 0)
+                        FROM ledgers l
+                        WHERE l.status = 'ACTIVE' AND l.group_id IN (4, 5)
+                    ");
+                    $obTodayStmt->execute();
+                    $obLedger = (float)$obTodayStmt->fetchColumn();
+
+                    $priorLpStmt = $db->prepare("
+                        SELECT COALESCE(SUM(lp.debit - lp.credit), 0)
+                        FROM ledger_postings lp
+                        INNER JOIN ledgers l ON l.id = lp.ledger_id
+                        LEFT JOIN vouchers v ON v.id = lp.voucher_id
+                        WHERE l.status = 'ACTIVE'
+                          AND l.group_id IN (4, 5)
+                          AND lp.posting_date < :today
+                          AND (lp.voucher_id IS NULL OR (v.deleted_at IS NULL AND COALESCE(v.status, 'ACTIVE') != 'CANCELLED'))
+                    ");
+                    $priorLpStmt->execute(['today' => $today]);
+                    $todayOpening = $obLedger + (float)$priorLpStmt->fetchColumn();
+
+                    $todayLpStmt = $db->prepare("
+                        SELECT COALESCE(SUM(lp.debit), 0) AS dr, COALESCE(SUM(lp.credit), 0) AS cr
+                        FROM ledger_postings lp
+                        INNER JOIN ledgers l ON l.id = lp.ledger_id
+                        LEFT JOIN vouchers v ON v.id = lp.voucher_id
+                        WHERE l.status = 'ACTIVE'
+                          AND l.group_id IN (4, 5)
+                          AND lp.posting_date = :today
+                          AND (lp.voucher_id IS NULL OR (v.deleted_at IS NULL AND COALESCE(v.status, 'ACTIVE') != 'CANCELLED'))
+                    ");
+                    $todayLpStmt->execute(['today' => $today]);
+                    $todayLpRow = $todayLpStmt->fetch(PDO::FETCH_ASSOC);
+                    $todayDebit = (float)($todayLpRow['dr'] ?? 0);
+                    $todayCredit = (float)($todayLpRow['cr'] ?? 0);
+                    $todayClosing = $todayOpening + $todayDebit - $todayCredit;
+
+                    return [
+                        'date'            => $today,
+                        'opening_balance' => round($todayOpening, 2),
+                        'today_debit'     => round($todayDebit, 2),
+                        'today_credit'    => round($todayCredit, 2),
+                        'closing_balance' => round($todayClosing, 2),
+                    ];
+                })(),
                 'recent_vouchers' => $recentVouchers,
                 'rate_trend' => [
                     'period' => $ratePeriod,

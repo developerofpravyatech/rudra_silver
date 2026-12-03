@@ -34,6 +34,7 @@ use Controllers\AccountingReportController;
 use Controllers\ReturnController;
 use Controllers\InvoiceHistoryController;
 use Controllers\UnitController;
+use Controllers\WhatsAppController;
 
 function registerRoutes(Router $router): void {
     // -------------------------------------------------------------
@@ -240,6 +241,14 @@ $router->get('/api/v1/invoices/{id}', [VoucherController::class, 'getVoucher']);
 $router->get('/api/v1/invoice-history', [InvoiceHistoryController::class, 'list']);
 $router->get('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class, 'getById']);
 $router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class, 'delete']);
+    // WhatsApp Gateway Routes
+    $router->get('/api/v1/whatsapp/status', [WhatsAppController::class, 'status']);
+    $router->get('/api/v1/whatsapp/qr', [WhatsAppController::class, 'qr']);
+    $router->post('/api/v1/whatsapp/test', [WhatsAppController::class, 'test']);
+    $router->post('/api/v1/whatsapp/disconnect', [WhatsAppController::class, 'disconnect']);
+    $router->post('/api/v1/whatsapp/send', [WhatsAppController::class, 'send']);
+    $router->post('/api/v1/whatsapp/share-document', [WhatsAppController::class, 'shareDocument']);
+    $router->post('/api/v1/whatsapp/config', [WhatsAppController::class, 'config']);
     $router->post('/api/v1/vouchers', [VoucherController::class, 'createVoucher']);
     $router->put('/api/v1/vouchers/{id}', [VoucherController::class, 'updateVoucher']);
     $router->delete('/api/v1/vouchers/{id}', [VoucherController::class, 'deleteVoucher']);
@@ -280,6 +289,7 @@ $router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class
     $router->get('/api/customers', [CustomerController::class, 'listCustomers']);
     $router->get('/api/customers/list', [CustomerController::class, 'listCustomers']);
     $router->get('/api/customers/view', [CustomerController::class, 'getCustomer']);
+    $router->get('/api/customers/check-duplicate', [CustomerController::class, 'checkDuplicate']);
     $router->get('/api/customers/{id}', [CustomerController::class, 'getCustomer']);
     $router->post('/api/customers', [CustomerController::class, 'createCustomer']);
     $router->post('/api/customers/create', [CustomerController::class, 'createCustomer']);
@@ -292,6 +302,7 @@ $router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class
 
     // Also support RESTful /api/v1/customers
     $router->get('/api/v1/customers', [CustomerController::class, 'listCustomers']);
+    $router->get('/api/v1/customers/check-duplicate', [CustomerController::class, 'checkDuplicate']);
     $router->get('/api/v1/customers/{id}', [CustomerController::class, 'getCustomer']);
     $router->post('/api/v1/customers', [CustomerController::class, 'createCustomer']);
     $router->put('/api/v1/customers/{id}', [CustomerController::class, 'updateCustomer']);

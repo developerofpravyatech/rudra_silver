@@ -26,6 +26,7 @@ import {
   PieChart,
   Landmark,
   Bell,
+  MessageCircle,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -78,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     reminders: '/reminders',
     'scale-connection': '/scale-connection',
     settings: '/settings',
+    'whatsapp-gateway': '/whatsapp-gateway',
   };
 
   const navItems: Array<{ id: string; label: string; icon: any; badge?: string; shortcut?: string }> = [
@@ -103,6 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounting-reports', label: 'Accounting Reports', icon: PieChart },
     //  { id: 'reminders', label: 'Reminders', icon: Bell },
     { id: 'user-management', label: 'Users', icon: Users },
+    { id: 'whatsapp-gateway', label: 'WhatsApp Gateway', icon: MessageCircle },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 

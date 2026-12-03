@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -6,7 +6,7 @@ import {
   HardHat,
   Box,
   BarChart3,
-  PieChart as PieChartIcon,
+  Wallet,
   FileText,
   TrendingUp,
   Calendar,
@@ -22,18 +22,26 @@ import {
   Bell,
   X,
 } from 'lucide-react';
-import { DailyRates } from '../types';
+import { DailyRates, type DailyBalanceTotals } from '../types';
 import {
   fetchDashboardOverview,
+  fetchDailyBalanceList,
   fetchInvoicesPaginated,
   fetchInvoiceHistoryPaginated,
   fetchInvoiceDetail,
   deleteInvoice,
   fetchReminderDashboardSummary,
+  fetchReminders,
+  completeReminder,
+  toggleReminderFlag,
+  updateReminderDueDate,
   type DashboardOverviewData,
   type ReminderDashboardSummary,
+  type ReminderCategoryKey,
+  type ReminderRecord,
 } from '../services/api';
-import { printInvoicePdf, downloadInvoicePdf } from '../utils/reportPdf';
+import Swal from 'sweetalert2';
+import { printInvoicePdf, downloadInvoicePdf, printReport, shareReportOnWhatsApp, type ReportPdfOptions } from '../utils/reportPdf';
 import { notify, confirmDelete } from '../utils/notify';
 import { InvoiceDetailModal } from './InvoiceDetailModal';
 
@@ -101,7 +109,11 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
   // Interactive hover state
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
   const [hoveredRateIdx, setHoveredRateIdx] = useState<number | null>(null);
-  const [hoveredSlice, setHoveredSlice] = useState<'cash' | 'bank' | 'others' | null>(null);
+
+  // Daily Balance module summary
+  const [dailyBalanceTotals, setDailyBalanceTotals] = useState<DailyBalanceTotals | null>(null);
+  const [dailyBalanceCount, setDailyBalanceCount] = useState<number>(0);
+  const [dailyBalanceError, setDailyBalanceError] = useState<string | null>(null);
 
   // Recent Invoices (5 per page, matching /invoice-history)
   const [invoices, setInvoices] = useState<any[]>([]);
@@ -114,18 +126,179 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
   // Dates To Remember (Dashboard login reminder popup)
   const [reminderSummary, setReminderSummary] = useState<ReminderDashboardSummary | null>(null);
   const [reminderModalOpen, setReminderModalOpen] = useState<boolean>(false);
+  const [completingReminderId, setCompletingReminderId] = useState<number | null>(null);
+  const [popupCategory, setPopupCategory] = useState<ReminderCategoryKey>('ALL');
+  const [popupFromDate, setPopupFromDate] = useState<string>('');
+  const [popupToDate, setPopupToDate] = useState<string>('');
+  const [popupRows, setPopupRows] = useState<ReminderRecord[]>([]);
+  const [popupLoading, setPopupLoading] = useState<boolean>(false);
+  const [popupSelectedId, setPopupSelectedId] = useState<number | null>(null);
+  const reminderCheckedRef = useRef<boolean>(false);
+
+  const POPUP_CATEGORIES: Array<{ key: ReminderCategoryKey; label: string }> = [
+    { key: 'ALL', label: 'All' },
+    { key: 'ORDER_DUE_DATE', label: 'Order Due Date' },
+    { key: 'REPAIR_DUE_DATE', label: 'Repair Due Date' },
+    { key: 'PDC', label: 'PDC' },
+    { key: 'SELECTED', label: 'Selected' },
+    { key: 'DUE_PAYMENT', label: 'Due Payment' },
+    { key: 'KARIGAR_DUE_DATE', label: 'Karigar Due Date' },
+    { key: 'GENERAL', label: 'General' },
+    { key: 'GIRVI', label: 'Girvi' },
+    { key: 'KITTY', label: 'Kitty' },
+  ];
+
+  const loadPopupRows = useCallback(async (cat = popupCategory, fDate = popupFromDate, tDate = popupToDate) => {
+    setPopupLoading(true);
+    try {
+      const res = await fetchReminders({
+        category: cat,
+        from_date: fDate,
+        to_date: tDate,
+        limit: 50,
+      });
+      setPopupRows(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      // Keep existing rows on transient error
+    } finally {
+      setPopupLoading(false);
+    }
+  }, [popupCategory, popupFromDate, popupToDate]);
+
+  const loadReminderPopupSummary = useCallback(async (autoOpen = false) => {
+    try {
+      const res = await fetchReminderDashboardSummary();
+      setReminderSummary(res);
+      if (Array.isArray(res.reminders)) {
+        setPopupRows(res.reminders);
+      }
+      const hasDue =
+        Array.isArray(res.reminders) &&
+        res.reminders.length > 0 &&
+        (res.overdue_count || 0) + (res.due_today_count || 0) + (res.upcoming_count || 0) > 0;
+      if (autoOpen && hasDue && sessionStorage.getItem('rudra_reminders_dismissed') !== '1') {
+        setReminderModalOpen(true);
+      } else if (!hasDue) {
+        setReminderModalOpen(false);
+      }
+    } catch {
+      // Fail gracefully without blocking Dashboard access
+    }
+  }, []);
 
   useEffect(() => {
-    fetchReminderDashboardSummary()
-      .then((res) => {
-        setReminderSummary(res);
-        const hasDue = (res.overdue_count || 0) + (res.due_today_count || 0) + (res.upcoming_count || 0) > 0;
-        if (hasDue && sessionStorage.getItem('rudra_reminders_dismissed') !== '1') {
-          setReminderModalOpen(true);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (reminderCheckedRef.current) return;
+    reminderCheckedRef.current = true;
+    void loadReminderPopupSummary(true);
+  }, [loadReminderPopupSummary]);
+
+  const handleCompletePopupReminder = async (id: number) => {
+    setCompletingReminderId(id);
+    try {
+      await completeReminder(id);
+      notify.success('Reminder marked as completed.');
+      await Promise.all([loadReminderPopupSummary(false), loadPopupRows()]);
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to complete reminder.');
+    } finally {
+      setCompletingReminderId(null);
+    }
+  };
+
+  const handlePopupToggleFlag = async (id: number) => {
+    try {
+      await toggleReminderFlag(id);
+      await loadPopupRows();
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to toggle flag.');
+    }
+  };
+
+  const handlePopupDueDate = async () => {
+    const target = popupRows.find((r) => r.id === popupSelectedId) || popupRows[0];
+    if (!target) {
+      notify.warning('Please select a reminder row first.');
+      return;
+    }
+    const res = await Swal.fire({
+      title: 'Update Due Date',
+      input: 'date',
+      inputLabel: `${target.party_name}${target.description ? ` — ${target.description}` : ''}`,
+      inputValue: target.due_date,
+      showCancelButton: true,
+      confirmButtonText: 'Update Due Date',
+    });
+    if (!res.isConfirmed || !res.value) return;
+    try {
+      await updateReminderDueDate(target.id, res.value);
+      notify.success(`Due date updated to ${res.value}.`);
+      await Promise.all([loadReminderPopupSummary(false), loadPopupRows()]);
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to update due date.');
+    }
+  };
+
+  const buildPopupReportOptions = (): ReportPdfOptions => ({
+    title: `Dates To Remember (${POPUP_CATEGORIES.find((c) => c.key === popupCategory)?.label || 'All'})`,
+    filename: `Dates_To_Remember_${new Date().toISOString().slice(0, 10)}.pdf`,
+    orientation: 'landscape',
+    columns: [
+      { header: 'Type', dataKey: 'type' },
+      { header: 'Party Name', dataKey: 'party' },
+      { header: 'Phone', dataKey: 'phone' },
+      { header: 'Description', dataKey: 'desc' },
+      { header: 'Status', dataKey: 'status' },
+      { header: 'Txn Date', dataKey: 'tdate' },
+      { header: 'Due Date', dataKey: 'ddate' },
+      { header: 'Over Days', dataKey: 'over', align: 'right' },
+      { header: 'Gold (g)', dataKey: 'gold', align: 'right' },
+      { header: 'Silver (g)', dataKey: 'silver', align: 'right' },
+      { header: 'Amount', dataKey: 'amt', align: 'right' },
+    ],
+    data: popupRows.map((r) => ({
+      type: r.source_type === 'DAILY_BALANCE' ? 'Balance' : r.reminder_type.replace(/_/g, ' '),
+      party: r.party_name,
+      phone: r.phone || '—',
+      desc: r.description,
+      status: r.status,
+      tdate: r.transaction_date || '—',
+      ddate: r.snoozed_until || r.due_date,
+      over: String(r.over_days),
+      gold: Number(r.gold_wt || 0).toFixed(3),
+      silver: Number(r.silver_wt || 0).toFixed(3),
+      amt: Number(r.amount || 0).toFixed(2),
+    })),
+  });
+
+  const handlePopupExportCsv = () => {
+    const headers = ['Type', 'Party Name', 'Phone', 'Description', 'Status', 'Tran.Date', 'Due Date', 'Over Days', 'Gold', 'Silver', 'Amount', 'Flag'];
+    const csvRows = [
+      headers.join(','),
+      ...popupRows.map((r) =>
+        [
+          `"${r.source_type === 'DAILY_BALANCE' ? 'Balance' : r.reminder_type}"`,
+          `"${(r.party_name || '').replace(/"/g, '""')}"`,
+          `"${r.phone || ''}"`,
+          `"${(r.description || '').replace(/"/g, '""')}"`,
+          `"${r.status}"`,
+          `"${r.transaction_date || ''}"`,
+          `"${r.snoozed_until || r.due_date}"`,
+          r.over_days,
+          Number(r.gold_wt || 0).toFixed(3),
+          Number(r.silver_wt || 0).toFixed(3),
+          Number(r.amount || 0).toFixed(2),
+          r.is_flagged ? 'YES' : 'NO',
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Dates_To_Remember_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const loadRecentInvoices = useCallback(async () => {
     setInvoicesLoading(true);
@@ -195,9 +368,20 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
   const loadDashboard = useCallback(async (f = fromDate, t = toDate) => {
     setLoading(true);
     setError(null);
+    setDailyBalanceError(null);
     try {
-      const res = await fetchDashboardOverview(f, t, ratePeriod);
+      const [res, dbRes] = await Promise.all([
+        fetchDashboardOverview(f, t, ratePeriod),
+        fetchDailyBalanceList({ page: 1, limit: 1 }).catch((dbErr: any) => {
+          setDailyBalanceError(dbErr?.message || 'Failed to load Daily Balance totals.');
+          return null;
+        }),
+      ]);
       setData(res);
+      if (dbRes) {
+        setDailyBalanceTotals(dbRes.totals);
+        setDailyBalanceCount(Number(dbRes.total || 0));
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to load dashboard data.');
     } finally {
@@ -211,14 +395,12 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
 
   const counts = data?.counts || { customers: 0, suppliers: 0, karigars: 0, items: 0, stock: 0 };
   const dailySeries = data?.daily_balance || [];
-  const accSummary = data?.account_summary || {
-    cash: 0,
-    bank: 0,
-    others: 0,
-    total: 0,
-    cash_pct: 0,
-    bank_pct: 0,
-    others_pct: 0,
+  const todayDailyBal = data?.today_daily_balance || {
+    date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+    opening_balance: 0,
+    today_debit: 0,
+    today_credit: 0,
+    closing_balance: 0,
   };
   const rateTrend = data?.rate_trend || { period: ratePeriod, points: [], latest: null };
 
@@ -269,36 +451,6 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
     const xStep = Math.max(1, Math.ceil(pts.length / 7));
 
     return { W, H, padL, padR, padT, plotH, pts, recPath: buildPath('yRec'), payPath: buildPath('yPay'), closePath, closeArea, yTicks, xStep };
-  })();
-
-  // Account Wise Donut Chart geometry
-  const donut = (() => {
-    const r = 56;
-    const cx = 74;
-    const cy = 74;
-    const circ = 2 * Math.PI * r;
-    const total = accSummary.total > 0 ? accSummary.total : 1;
-
-    const segments = [
-      { key: 'cash' as const, label: 'Cash', value: accSummary.cash, pct: accSummary.cash_pct, color: '#1d72f3' },
-      { key: 'bank' as const, label: 'Bank', value: accSummary.bank, pct: accSummary.bank_pct, color: '#16a34a' },
-      { key: 'others' as const, label: 'Others', value: accSummary.others, pct: accSummary.others_pct, color: '#f59e0b' },
-    ];
-
-    let offsetAcc = 0;
-    const arcs = segments.map((s) => {
-      const frac = accSummary.total > 0 ? s.value / total : 0;
-      const len = frac * circ;
-      const arc = {
-        ...s,
-        dashArray: `${len.toFixed(2)} ${(circ - len).toFixed(2)}`,
-        dashOffset: (-offsetAcc).toFixed(2),
-      };
-      offsetAcc += len;
-      return arc;
-    });
-
-    return { r, cx, cy, circ, arcs };
   })();
 
   // Gold & Silver Rate Trend Line Chart geometry
@@ -606,77 +758,107 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
         </div>
       </div>
 
-      {/* Row 2: Account Wise Summary (Left) + Monthly Trend (Right) */}
+      {/* Row 2: Daily Balance (Left) + Monthly Trend (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left: Account Wise Summary */}
-        <div className="lg:col-span-4 bg-white dark:bg-[#12161f] rounded-2xl p-5 border border-slate-200/80 dark:border-white/10 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center gap-2 mb-3">
-            <PieChartIcon className="w-4 h-4 text-[#1668e3]" />
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">Account Wise Summary</h2>
+        {/* Left: Daily Balance */}
+        <div className="lg:col-span-4 bg-white dark:bg-[#12161f] rounded-2xl p-5 border border-slate-200/80 dark:border-white/10 shadow-sm flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-[#1668e3]" />
+              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">Daily Balance</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/10 text-[#1668e3] dark:text-blue-400">
+                {new Date(todayDailyBal.date + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('/daily-balance')}
+                className="text-[11px] font-semibold text-[#1668e3] hover:text-blue-700 dark:text-blue-400 flex items-center gap-0.5 cursor-pointer"
+              >
+                Open <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-around gap-4 my-auto py-2">
-            {/* Donut SVG */}
-            <div className="relative w-[156px] h-[156px] shrink-0">
-              <svg viewBox="0 0 148 148" className="w-full h-full -rotate-90">
-                <circle
-                  cx={donut.cx}
-                  cy={donut.cy}
-                  r={donut.r}
-                  fill="none"
-                  stroke="currentColor"
-                  className="text-slate-100 dark:text-white/5"
-                  strokeWidth="22"
-                />
-                {donut.arcs.map((arc) => (
-                  <circle
-                    key={arc.key}
-                    cx={donut.cx}
-                    cy={donut.cy}
-                    r={donut.r}
-                    fill="none"
-                    stroke={arc.color}
-                    strokeWidth={hoveredSlice === arc.key ? 26 : 22}
-                    strokeDasharray={arc.dashArray}
-                    strokeDashoffset={arc.dashOffset}
-                    className="transition-all duration-200 cursor-pointer"
-                    onMouseEnter={() => setHoveredSlice(arc.key)}
-                    onMouseLeave={() => setHoveredSlice(null)}
-                  />
-                ))}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
-                <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white font-mono leading-tight">
-                  {formatINR(accSummary.total, 0)}
-                </div>
-                <div className="text-[11px] font-medium text-slate-400">Total</div>
-              </div>
+          {loading ? (
+            <div className="flex items-center justify-center py-8 text-slate-400 text-xs gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#1668e3]" /> Loading daily balance...
             </div>
-
-            {/* Legend */}
-            <div className="space-y-3 w-full sm:w-auto">
-              {donut.arcs.map((arc) => (
-                <div
-                  key={arc.key}
-                  onMouseEnter={() => setHoveredSlice(arc.key)}
-                  onMouseLeave={() => setHoveredSlice(null)}
-                  className={`flex items-start gap-2.5 p-1.5 rounded-lg transition cursor-pointer ${hoveredSlice === arc.key ? 'bg-slate-50 dark:bg-white/5' : ''
-                    }`}
-                >
-                  <span className="w-3 h-3 rounded-full mt-1 shrink-0" style={{ backgroundColor: arc.color }} />
-                  <div>
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{arc.label}</div>
-                    <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
-                      {formatINR(arc.value, 0)}{' '}
-                      <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                        ({arc.pct}%)
-                      </span>
-                    </div>
+          ) : (
+            <div className="space-y-3 my-auto">
+              {/* Today's Cash & Bank Accounting Flow */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Opening Balance</div>
+                  <div className="text-xs sm:text-sm font-mono font-bold text-slate-900 dark:text-white mt-0.5">
+                    {formatINR(Math.abs(todayDailyBal.opening_balance))}{' '}
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      {todayDailyBal.opening_balance >= 0 ? 'DR' : 'CR'}
+                    </span>
                   </div>
                 </div>
-              ))}
+
+                <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/20">
+                  <div className="text-[11px] font-semibold text-[#1668e3] dark:text-blue-300">Closing Balance</div>
+                  <div className="text-xs sm:text-sm font-mono font-extrabold text-[#1668e3] dark:text-blue-300 mt-0.5">
+                    {formatINR(Math.abs(todayDailyBal.closing_balance))}{' '}
+                    <span className="text-[10px] font-bold">
+                      {todayDailyBal.closing_balance >= 0 ? 'DR' : 'CR'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/60 dark:border-emerald-500/20">
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400">Today&apos;s Debit</div>
+                  <div className="text-xs sm:text-sm font-mono font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    {formatINR(todayDailyBal.today_debit)}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-500/10 border border-rose-200/60 dark:border-rose-500/20">
+                  <div className="text-[11px] text-rose-700 dark:text-rose-400">Today&apos;s Credit</div>
+                  <div className="text-xs sm:text-sm font-mono font-bold text-rose-700 dark:text-rose-300 mt-0.5">
+                    {formatINR(todayDailyBal.today_credit)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Daily Balance Register Summary (from /api/daily-balance/list) */}
+              <div className="pt-2.5 border-t border-slate-100 dark:border-white/10">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Daily Balance Register</span>
+                  <span>{dailyBalanceCount} accounts</span>
+                </div>
+                {dailyBalanceError ? (
+                  <div className="text-[11px] text-rose-500">{dailyBalanceError}</div>
+                ) : dailyBalanceTotals ? (
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/5">
+                      <div className="text-[10px] text-slate-400">Amount</div>
+                      <div className="font-mono font-bold text-slate-800 dark:text-slate-100 truncate">
+                        {formatINR(dailyBalanceTotals.total_amount, 2)}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded-lg bg-amber-50/60 dark:bg-amber-500/10 border border-amber-200/50 dark:border-amber-500/20">
+                      <div className="text-[10px] text-amber-700 dark:text-amber-400">Gold Fine</div>
+                      <div className="font-mono font-bold text-amber-800 dark:text-amber-300 truncate">
+                        {Number(dailyBalanceTotals.total_gold_fine || 0).toFixed(3)}g
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded-lg bg-slate-100/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10">
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Silver Fine</div>
+                      <div className="font-mono font-bold text-slate-800 dark:text-slate-100 truncate">
+                        {Number(dailyBalanceTotals.total_silver_fine || 0).toFixed(3)}g
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">No Daily Balance records found.</div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Right: Gold & Silver Rate Trend Chart (replaces Monthly Trend) */}
@@ -891,11 +1073,11 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
                     <td className="p-3 text-slate-600 dark:text-slate-400 text-[11px]">{invoice.voucher_date || invoice.invoice_date || '-'}</td>
                     <td className="p-3 text-center">{invoice.voucher_type || invoice.invoice_type || '-'}</td>
                     <td className="p-3 text-center">{invoice.items_count ?? 0}</td>
-                    <td className="p-3 text-right">{Number(invoice.gross_amount ?? invoice.subtotal ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
-                    <td className="p-3 text-right">{Number(invoice.tax_amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
-                    <td className="p-3 text-right font-bold">{Number(invoice.net_amount ?? invoice.grand_total ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
-                    <td className="p-3 text-right">{Number(invoice.paid_amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
-                    <td className="p-3 text-right">{Number(invoice.outstanding_amount ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2})}</td>
+                    <td className="p-3 text-right">{Number(invoice.gross_amount ?? invoice.subtotal ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="p-3 text-right">{Number(invoice.tax_amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="p-3 text-right font-bold">{Number(invoice.net_amount ?? invoice.grand_total ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="p-3 text-right">{Number(invoice.paid_amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="p-3 text-right">{Number(invoice.outstanding_amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                     <td className="p-3 text-center font-sans">
                       <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${invoice.payment_status === 'PAID' ? 'bg-emerald-100 text-emerald-800' : invoice.payment_status === 'PARTIAL' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}>
                         {invoice.payment_status || 'UNPAID'}
@@ -906,7 +1088,6 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
                         <button type="button" onClick={() => handleViewInvoice(Number(invoice.id || invoice.rawId))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-blue-400 text-slate-600 hover:text-blue-700 transition" title="View">View</button>
                         <button type="button" onClick={() => handlePrintInvoice(Number(invoice.id || invoice.rawId), String(invoice.voucher_no || invoice.invoice_no || ''))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-amber-400 text-slate-600 hover:text-amber-700 transition" title="Print">Print</button>
                         <button type="button" onClick={() => handleDownloadInvoicePdf(Number(invoice.id || invoice.rawId))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-amber-400 text-slate-600 hover:text-amber-700 transition" title="PDF">PDF</button>
-                        <button type="button" onClick={() => handleDeleteInvoice(Number(invoice.id || invoice.rawId))} className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] hover:border-rose-400 text-slate-600 hover:text-rose-700 transition" title="Delete">Del</button>
                       </div>
                     </td>
                   </tr>
@@ -949,80 +1130,230 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
       {/* Exact Invoice Details Popup reused from /invoice-history */}
       <InvoiceDetailModal invoice={viewingInvoice} onClose={() => setViewingInvoice(null)} />
 
-      {/* Dates To Remember Login Popup */}
+      {/* Dates To Remember Login Popup (1st img top + table + 2nd img bottom) */}
       {reminderModalOpen && reminderSummary && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-2xl bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-amber-50/70 dark:bg-amber-500/10">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Dates To Remember</h3>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                    Overdue: <span className="font-bold text-rose-600 dark:text-rose-400">{reminderSummary.overdue_count}</span> •
-                    Due Today: <span className="font-bold text-amber-600 dark:text-amber-400">{reminderSummary.due_today_count}</span> •
-                    Upcoming (7d): <span className="font-bold text-emerald-600 dark:text-emerald-400">{reminderSummary.upcoming_count}</span>
-                  </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5">
+          <div className="w-full max-w-6xl bg-[#f0f1f4] dark:bg-[#12161f] border border-slate-300 dark:border-white/10 rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            {/* Top Header matching 1st image */}
+            <div className="px-4 py-3 border-b border-slate-300 dark:border-white/10 bg-[#f0f1f4] dark:bg-white/[0.03] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-[#6b0f1a] dark:text-amber-400 tracking-tight">Dates To Remember</h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">From</span>
+                  <input
+                    type="date"
+                    value={popupFromDate}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setPopupFromDate(next);
+                      void loadPopupRows(popupCategory, next, popupToDate);
+                    }}
+                    className="px-2 py-1 rounded border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs"
+                  />
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 ml-1">To</span>
+                  <input
+                    type="date"
+                    value={popupToDate}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setPopupToDate(next);
+                      void loadPopupRows(popupCategory, popupFromDate, next);
+                    }}
+                    className="px-2 py-1 rounded border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs"
+                  />
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  sessionStorage.setItem('rudra_reminders_dismissed', '1');
-                  setReminderModalOpen(false);
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              <div className="flex items-start gap-2">
+                <div className="border border-slate-300 dark:border-white/15 rounded bg-[#f4f5f7] dark:bg-white/[0.02] px-3 py-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-4 gap-y-1 text-xs">
+                    {POPUP_CATEGORIES.map((c) => {
+                      const active = popupCategory === c.key;
+                      return (
+                        <label key={c.key} className="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap text-slate-800 dark:text-slate-200">
+                          <input
+                            type="radio"
+                            name="popup-reminder-category"
+                            checked={active}
+                            onChange={() => {
+                              setPopupCategory(c.key);
+                              void loadPopupRows(c.key, popupFromDate, popupToDate);
+                            }}
+                            className="accent-blue-600 cursor-pointer"
+                          />
+                          <span className={active ? 'font-bold text-slate-950 dark:text-white' : 'font-medium'}>{c.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.setItem('rudra_reminders_dismissed', '1');
+                    setReminderModalOpen(false);
+                  }}
+                  className="p-1 rounded text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="p-4 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.05]">
-              {reminderSummary.reminders.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400">No pending or upcoming reminders.</div>
+            {/* Table Body */}
+            <div className="p-3 overflow-auto flex-1">
+              {popupLoading ? (
+                <div className="py-10 flex items-center justify-center text-xs text-slate-400 bg-white dark:bg-transparent border border-slate-300 dark:border-white/10 rounded">
+                  <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading reminders...
+                </div>
+              ) : popupRows.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400 bg-white dark:bg-transparent border border-slate-300 dark:border-white/10 rounded">
+                  No pending or upcoming reminders.
+                </div>
               ) : (
-                reminderSummary.reminders.map((r) => (
-                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                        {r.party_name} <span className="text-[10px] font-mono text-slate-400 ml-1">({r.reminder_type.replace(/_/g, ' ')})</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{r.description}</div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className={`font-mono font-bold ${r.over_days > 0 ? 'text-rose-600 dark:text-rose-400' : r.over_days === 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                        {r.over_days > 0 ? `+${r.over_days}d overdue` : r.over_days === 0 ? 'Due Today' : `${Math.abs(r.over_days)}d left`}
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
-                        {Number(r.amount || 0) > 0 ? formatINR(r.amount) : r.due_date}
-                      </div>
-                    </div>
-                  </div>
-                ))
+                <div className="bg-white dark:bg-[#0e121a] border border-slate-300 dark:border-white/10 rounded overflow-x-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-[#f3f4f6] dark:bg-white/[0.04] border-b border-slate-300 dark:border-white/10 text-slate-800 dark:text-slate-200">
+                      <tr>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Type</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Party Name</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Phone</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Description</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Status</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Tran.Date</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Due Date</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Over Days</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Gold</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Silver</th>
+                        <th className="px-2.5 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Amount</th>
+                        <th className="px-2 py-2 text-center font-semibold border-r border-slate-200 dark:border-white/10 whitespace-nowrap">Flag</th>
+                        <th className="px-2 py-2 text-center font-semibold whitespace-nowrap">Done</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
+                      {popupRows.map((r, idx) => {
+                        const fmtDate = (d?: string | null) => {
+                          if (!d) return '—';
+                          const p = d.slice(0, 10).split('-');
+                          return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d;
+                        };
+                        const isSelected = popupSelectedId === r.id || (popupSelectedId === null && idx === 0);
+                        const typeLabel = r.source_type === 'DAILY_BALANCE' ? 'Balance' : r.reminder_type.replace(/_/g, ' ');
+                        return (
+                          <tr
+                            key={r.id}
+                            onClick={() => setPopupSelectedId(r.id)}
+                            className={`cursor-pointer ${isSelected ? 'bg-blue-50/40 dark:bg-blue-500/10' : 'hover:bg-slate-50 dark:hover:bg-white/[0.02]'}`}
+                          >
+                            <td className={`px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 whitespace-nowrap font-medium ${isSelected ? 'bg-[#1a73e8] text-white font-semibold' : 'text-slate-800 dark:text-slate-200'}`}>
+                              {typeLabel}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              {r.party_name}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                              {r.phone || ''}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 max-w-[220px] truncate" title={r.description}>
+                              {r.description}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                              {r.status === 'PENDING' ? '' : r.status}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 font-mono text-center text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                              {fmtDate(r.transaction_date)}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 font-mono text-center text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                              {fmtDate(r.snoozed_until || r.due_date)}
+                            </td>
+                            <td className={`px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 text-right font-mono whitespace-nowrap ${r.over_days > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>
+                              {r.over_days}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 text-right font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                              {Number(r.gold_wt || 0).toFixed(3)}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 text-right font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                              {Number(r.silver_wt || 0).toFixed(3)}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 text-right font-mono text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              {Number(r.amount || 0).toFixed(2)}
+                            </td>
+                            <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-white/10 text-center" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(r.is_flagged)}
+                                onChange={() => void handlePopupToggleFlag(r.id)}
+                                className="w-3.5 h-3.5 accent-blue-600 cursor-pointer align-middle"
+                              />
+                            </td>
+                            <td className="px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                disabled={completingReminderId === r.id}
+                                onClick={() => void handleCompletePopupReminder(r.id)}
+                                title="Mark Complete"
+                                className="p-1 rounded border border-emerald-200 dark:border-emerald-500/20 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                              >
+                                {completingReminderId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  sessionStorage.setItem('rudra_reminders_dismissed', '1');
-                  setReminderModalOpen(false);
-                }}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
-              >
-                Postpone
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setReminderModalOpen(false);
-                  navigate('/reminders');
-                }}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm cursor-pointer"
-              >
-                Open Reminders
-              </button>
+            {/* Bottom Action Bar matching 2nd image */}
+            <div className="px-4 py-2.5 border-t border-slate-300 dark:border-white/10 bg-[#f0f1f4] dark:bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => printReport(buildPopupReportOptions())}
+                  className="px-4 py-1.5 rounded border border-slate-300 dark:border-white/15 bg-[#e5e7eb] hover:bg-slate-300 dark:bg-white/10 text-slate-900 dark:text-slate-100 text-xs font-semibold cursor-pointer"
+                >
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePopupExportCsv}
+                  className="px-4 py-1.5 rounded border border-slate-300 dark:border-white/15 bg-[#e5e7eb] hover:bg-slate-300 dark:bg-white/10 text-slate-900 dark:text-slate-100 text-xs font-semibold cursor-pointer"
+                >
+                  Export
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void shareReportOnWhatsApp(buildPopupReportOptions())}
+                  className="px-4 py-1.5 rounded border border-slate-300 dark:border-white/15 bg-[#e5e7eb] hover:bg-slate-300 dark:bg-white/10 text-slate-900 dark:text-slate-100 text-xs font-semibold cursor-pointer"
+                >
+                  Forward
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handlePopupDueDate()}
+                  className="ml-4 px-5 py-1.5 rounded border border-slate-300 dark:border-white/15 bg-[#e5e7eb] hover:bg-slate-300 dark:bg-white/10 text-slate-900 dark:text-slate-100 text-xs font-semibold cursor-pointer"
+                >
+                  Due Date
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.setItem('rudra_reminders_dismissed', '1');
+                    setReminderModalOpen(false);
+                  }}
+                  className="px-4 py-1.5 rounded border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 text-slate-800 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  Close
+                </button>
+
+              </div>
             </div>
           </div>
         </div>

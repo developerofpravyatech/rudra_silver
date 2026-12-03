@@ -149,6 +149,21 @@ class ReminderController {
         ")->fetchAll(PDO::FETCH_ASSOC);
         $runBatch($voucherDue);
 
+        // 4b. Party Balances (daily_balance with non-zero gold/silver/amount)
+        $dailyBalDue = $db->query("
+            SELECT db.id AS source_id, 'DUE_PAYMENT' AS reminder_type, 'DAILY_BALANCE' AS source_type,
+                   db.party_id AS party_id, 'Balance' AS title,
+                   db.account_name AS party_name,
+                   COALESCE(NULLIF(db.mobile, ''), NULLIF(db.phone, ''), '') AS phone,
+                   '' AS description,
+                   COALESCE(db.balance_date, CURDATE()) AS transaction_date,
+                   COALESCE(db.payment_date, db.balance_date, CURDATE()) AS due_date,
+                   db.gold_fine AS gold_wt, db.silver_fine AS silver_wt, db.amount AS amount
+            FROM daily_balance db
+            WHERE (db.amount != 0 OR db.gold_fine != 0 OR db.silver_fine != 0)
+        ")->fetchAll(PDO::FETCH_ASSOC);
+        $runBatch($dailyBalDue);
+
         // 5. Karigar Due Date (job_cards + karigar_issues)
         $karigarJobs = $db->query("
             SELECT jc.id AS source_id, 'KARIGAR_DUE_DATE' AS reminder_type, 'JOB_CARD' AS source_type,
@@ -357,10 +372,13 @@ class ReminderController {
                    END AS urgency
             FROM reminders r
             WHERE r.deleted_at IS NULL
-              AND r.status != 'COMPLETED'
+              AND r.status NOT IN ('COMPLETED', 'CANCELLED')
               AND COALESCE(r.snoozed_until, r.due_date) <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)
-            ORDER BY COALESCE(r.snoozed_until, r.due_date) ASC, r.is_flagged DESC, r.id DESC
-            LIMIT 15
+            ORDER BY CASE WHEN COALESCE(r.snoozed_until, r.due_date) = CURDATE() THEN 0 ELSE 1 END,
+                     COALESCE(r.snoozed_until, r.due_date) ASC,
+                     r.is_flagged DESC,
+                     r.id DESC
+            LIMIT 50
         ")->fetchAll(PDO::FETCH_ASSOC);
 
         $counts = $db->query("
@@ -369,7 +387,7 @@ class ReminderController {
               SUM(CASE WHEN COALESCE(snoozed_until, due_date) = CURDATE() THEN 1 ELSE 0 END) AS due_today_count,
               SUM(CASE WHEN COALESCE(snoozed_until, due_date) > CURDATE() AND COALESCE(snoozed_until, due_date) <= DATE_ADD(CURDATE(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS upcoming_count
             FROM reminders
-            WHERE deleted_at IS NULL AND status != 'COMPLETED'
+            WHERE deleted_at IS NULL AND status NOT IN ('COMPLETED', 'CANCELLED')
         ")->fetch(PDO::FETCH_ASSOC);
 
         echo json_encode([
@@ -528,6 +546,9 @@ class ReminderController {
                ->execute(['ddate' => $dueDate, 'sid' => (int)$row['source_id']]);
         } elseif ($row['source_type'] === 'KITTY_ACCOUNT' && !empty($row['source_id'])) {
             $db->prepare("UPDATE kitty_accounts SET maturity_date = :ddate WHERE id = :sid")
+               ->execute(['ddate' => $dueDate, 'sid' => (int)$row['source_id']]);
+        } elseif ($row['source_type'] === 'DAILY_BALANCE' && !empty($row['source_id'])) {
+            $db->prepare("UPDATE daily_balance SET payment_date = :ddate WHERE id = :sid")
                ->execute(['ddate' => $dueDate, 'sid' => (int)$row['source_id']]);
         }
 

@@ -212,6 +212,7 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
                 icon: Wallet,
                 cardClass: 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400',
                 onOpen: () => onAdd('RECEIPT'),
+                onQuickAdd: () => onAdd('RECEIPT'),
               },
               {
                 key: 'PAYMENT',
@@ -220,6 +221,7 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
                 icon: Wallet,
                 cardClass: 'bg-rose-50/70 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-400',
                 onOpen: () => onAdd('PAYMENT'),
+                onQuickAdd: () => onAdd('PAYMENT'),
               },
               {
                 key: 'CONTRA',
@@ -228,6 +230,7 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
                 icon: ArrowLeftRight,
                 cardClass: 'bg-sky-50/70 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/20 text-sky-700 dark:text-sky-400',
                 onOpen: () => onAdd('CONTRA'),
+                onQuickAdd: () => onAdd('CONTRA'),
               },
               {
                 key: 'JOURNAL',
@@ -236,6 +239,7 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
                 icon: BookOpen,
                 cardClass: 'bg-purple-50/70 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-400',
                 onOpen: () => onAdd('JOURNAL'),
+                onQuickAdd: () => onAdd('JOURNAL'),
               },
             ].map((item) => {
               const Icon = item.icon;

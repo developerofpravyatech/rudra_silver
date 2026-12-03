@@ -15,7 +15,7 @@ import {
   Loader2,
   Building2,
 } from 'lucide-react';
-import { createCustomerApi } from '../../services/api';
+import { createCustomerApi, checkCustomerDuplicatesApi } from '../../services/api';
 import { showSuccessAlert, showErrorAlert, showValidationAlert } from '../../utils/alert';
 
 interface CustomerAddPageProps {
@@ -274,6 +274,20 @@ export const CustomerAddPage: React.FC<CustomerAddPageProps> = ({ onBackToList }
 
     setIsSubmitting(true);
     try {
+      const dup = await checkCustomerDuplicatesApi({
+        mobile: formData.Mobile.trim(),
+        phone: formData.Phone.trim(),
+        email: formData.Email.trim(),
+      });
+      if (!dup.valid) {
+        setErrors((prev) => ({ ...prev, ...dup.duplicates }));
+        const msg = Object.values(dup.duplicates).join(' ');
+        setServerError(msg);
+        showErrorAlert(msg, 'Duplicate Details');
+        setIsSubmitting(false);
+        return;
+      }
+
       const payload = {
         ...formData,
         Gender: formData.Gender as 'Male' | 'Female' | 'Other',
@@ -610,8 +624,10 @@ export const CustomerAddPage: React.FC<CustomerAddPageProps> = ({ onBackToList }
                 value={formData.Phone}
                 onChange={handleInputChange}
                 placeholder="e.g. 0281-223344"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className={`w-full px-3 py-2 text-xs rounded-xl border bg-slate-50/50 dark:bg-slate-900/50 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 ${errors.Phone ? 'border-red-500 text-red-900' : 'border-slate-200 dark:border-slate-700'
+                  }`}
               />
+              {errors.Phone && <p className="text-[11px] text-red-500 mt-1">{errors.Phone}</p>}
             </div>
 
             <div className="md:col-span-2">

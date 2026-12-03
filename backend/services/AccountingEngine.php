@@ -27,8 +27,8 @@ class AccountingEngine {
 
         $postStmt = $db->prepare("
             INSERT INTO ledger_postings (ledger_id, voucher_id, reference_type, debit, credit,
-                running_balance, balance_type, posting_date, narration, is_opening, created_at)
-            VALUES (:lid, :vid, :rtype, :dr, :cr, 0, 'DR', :pdate, :narr, 0, NOW())
+                fine_gold, fine_silver, running_balance, balance_type, posting_date, narration, is_opening, created_at)
+            VALUES (:lid, :vid, :rtype, :dr, :cr, :fg, :fs, 0, 'DR', :pdate, :narr, 0, NOW())
         ");
         $entStmt = $db->prepare("
             INSERT INTO voucher_entries (voucher_id, ledger_id, sub_account, debit_amount, credit_amount, narration, created_at)
@@ -42,6 +42,8 @@ class AccountingEngine {
                 'rtype' => $voucherType,
                 'dr'    => (float)($entry['debit'] ?? 0),
                 'cr'    => (float)($entry['credit'] ?? 0),
+                'fg'    => (float)($entry['fine_gold'] ?? 0),
+                'fs'    => (float)($entry['fine_silver'] ?? 0),
                 'pdate' => $postingDate,
                 'narr'  => $entry['narration'] ?? $narration,
             ]);
@@ -75,6 +77,8 @@ class AccountingEngine {
                 'ledger_id' => (int)$e['ledger_id'],
                 'debit'     => (float)($e['debit'] ?? $e['debit_amount'] ?? 0),
                 'credit'    => (float)($e['credit'] ?? $e['credit_amount'] ?? 0),
+                'fine_gold' => (float)($e['fine_gold'] ?? 0),
+                'fine_silver' => (float)($e['fine_silver'] ?? 0),
                 'narration' => $e['narration'] ?? $narration,
             ];
         }
@@ -86,8 +90,8 @@ class AccountingEngine {
 
         $stmt = $db->prepare("
             INSERT INTO ledger_postings (ledger_id, voucher_id, reference_type, reference_id, debit, credit,
-                running_balance, balance_type, posting_date, narration, is_opening, created_at)
-            VALUES (:lid, NULL, :rt, :rid, :dr, :cr, 0, 'DR', :pdate, :narr, 0, NOW())
+                fine_gold, fine_silver, running_balance, balance_type, posting_date, narration, is_opening, created_at)
+            VALUES (:lid, NULL, :rt, :rid, :dr, :cr, :fg, :fs, 0, 'DR', :pdate, :narr, 0, NOW())
         ");
 
         foreach ($normalized as $entry) {
@@ -98,6 +102,8 @@ class AccountingEngine {
                 'rid'   => $refId,
                 'dr'    => $entry['debit'],
                 'cr'    => $entry['credit'],
+                'fg'    => (float)($entry['fine_gold'] ?? 0),
+                'fs'    => (float)($entry['fine_silver'] ?? 0),
                 'pdate' => $postingDate,
                 'narr'  => $entry['narration'],
             ]);

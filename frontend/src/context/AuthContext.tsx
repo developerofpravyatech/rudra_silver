@@ -57,6 +57,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionStorage.setItem(TOKEN_KEY, access_token);
       localStorage.removeItem(TOKEN_KEY);
     }
+    try {
+      sessionStorage.removeItem('rudra_reminders_dismissed');
+    } catch { }
     setToken(access_token);
     setUser(loggedInUser);
   }, []);
@@ -65,6 +68,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logoutApi();
     localStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(TOKEN_KEY);
+    try {
+      sessionStorage.removeItem('rudra_reminders_dismissed');
+    } catch { }
     setToken(null);
     setUser(null);
   }, []);

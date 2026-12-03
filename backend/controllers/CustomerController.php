@@ -54,6 +54,29 @@ class CustomerController {
     }
 
     /**
+     * GET /api/customers/check-duplicate?mobile=&phone=&email=&exclude=
+     * Non-authoritative pre-check used by the frontend for instant feedback.
+     * The create/update endpoints remain the authoritative validation.
+     */
+    public static function checkDuplicate(): void {
+        try {
+            $data = [
+                'Mobile' => $_GET['mobile'] ?? '',
+                'Phone'  => $_GET['phone'] ?? '',
+                'Email'  => $_GET['email'] ?? '',
+            ];
+            $exclude = (int)($_GET['exclude'] ?? $_GET['id'] ?? 0);
+            $duplicates = Customer::findDuplicates($data, $exclude ?: null);
+            Response::json([
+                'valid'      => empty($duplicates),
+                'duplicates' => $duplicates,
+            ]);
+        } catch (Exception $e) {
+            Response::error($e->getMessage(), 500);
+        }
+    }
+
+    /**
      * POST /api/customers or /api/customers/create
      */
     public static function createCustomer(): void {

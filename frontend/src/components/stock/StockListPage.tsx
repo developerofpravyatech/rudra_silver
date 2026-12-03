@@ -543,8 +543,8 @@ export const StockListPage: React.FC<StockListPageProps> = ({
         <div className="fixed top-5 right-5 z-50 animate-in slide-in-from-top-3 duration-200">
           <div
             className={`px-4 py-3 rounded-xl shadow-lg border flex items-center space-x-3 text-sm font-semibold ${toastMessage.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-red-50 text-red-800 border-red-200'
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              : 'bg-red-50 text-red-800 border-red-200'
               }`}
           >
             {toastMessage.type === 'success' ? (
@@ -725,31 +725,9 @@ export const StockListPage: React.FC<StockListPageProps> = ({
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 pt-2">
-              <span className="text-xs font-semibold text-slate-500">Stock Status:</span>
-              {['In Stock', 'All', 'M.Stock', 'Studed', 'Negative', 'WO Studed', 'Sh/Ex', 'Batch'].map((option) => (
-                <label key={option} className="flex items-center gap-1.5 text-xs text-slate-700">
-                  <input type="radio" name="stock-status-filter" value={option} checked={statusFilter === option} onChange={() => { setStatusFilter(option); setCurrentPage(1); }} />
-                  {option}
-                </label>
-              ))}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 pt-2">
-              <span className="text-xs font-semibold text-slate-500">Item Type:</span>
-              {['All', 'Finished', 'Raw', 'Unfinish', 'Dust', 'Quality'].map((option) => (
-                <label key={option} className="flex items-center gap-1.5 text-xs text-slate-700">
-                  <input type="radio" name="stock-item-type-filter" value={option} checked={itemType === option} onChange={() => { setItemType(option); setCurrentPage(1); }} />
-                  {option}
-                </label>
-              ))}
-            </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => { setKachiListActive((v) => !v); setCurrentPage(1); }} className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${kachiListActive ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'}`}>F8 Kachi List</button>
-              <button type="button" onClick={() => { setItemWiseActive((v) => !v); setCurrentPage(1); }} className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${itemWiseActive ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'}`}>F5 Item Wise</button>
-              <button type="button" onClick={() => { setShowAllRecords(true); setCurrentPage(1); }} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium">All Records</button>
-              <button type="button" onClick={() => { setShowAllRecords(false); setCurrentPage(1); }} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium">Paginated</button>
               <button type="button" onClick={() => handleSearchSubmit()} className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium flex items-center gap-1.5"><Filter className="w-3.5 h-3.5" />Filter</button>
               <button type="button" onClick={handleResetFilters} className="px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium flex items-center gap-1.5"><RotateCcw className="w-3.5 h-3.5 text-slate-500" />Clear</button>
             </div>
@@ -1142,8 +1120,8 @@ export const StockListPage: React.FC<StockListPageProps> = ({
                     type="button"
                     onClick={() => setCurrentPage(p)}
                     className={`w-8 h-8 rounded-lg text-xs font-semibold transition ${currentPage === p
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'border border-slate-300 text-slate-700 hover:bg-slate-100'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'border border-slate-300 text-slate-700 hover:bg-slate-100'
                       }`}
                   >
                     {p}

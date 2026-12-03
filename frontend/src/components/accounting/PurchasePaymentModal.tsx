@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, X, Save, AlertCircle } from 'lucide-react';
+import { MetalNameSelect } from './MetalNameSelect';
+import { fetchMetalStockFilterOptions } from '../../services/api';
 
 export interface PaymentEntryRow {
   payment_mode: string;
@@ -7,15 +9,23 @@ export interface PaymentEntryRow {
   ledger_name: string;
   amount: string;
   metal_type: 'INR' | 'GOLD' | 'SILVER';
+  metal_name?: string;
   batch_no: string;
   txn_type: string;
   narration: string;
   expiry_date: string;
   approval_code: string;
+  bank_name?: string;
+  bank_chg_customer?: string;
+  bank_chg_customer_type?: string;
+  bank_chg?: string;
+  bank_chg_type?: string;
   rate?: string;
   tunch?: string;
   fine?: string;
 }
+
+const SCREENSHOT_MODES = ['CASH', 'CARD', 'CHEQUE', 'OTHER', 'UPI', 'OG', 'ONLINE'];
 
 interface LedgerOpt {
   id: number;
@@ -39,12 +49,20 @@ const createBlankPaymentRow = (defaultMode: string): PaymentEntryRow => ({
   ledger_id: 0,
   ledger_name: '',
   amount: '',
-  metal_type: 'INR',
+  metal_type: 'GOLD',
   batch_no: '',
   txn_type: 'PAYMENT',
   narration: '',
   expiry_date: '',
   approval_code: '',
+  bank_name: '',
+  bank_chg_customer: '',
+  bank_chg_customer_type: '',
+  bank_chg: '',
+  bank_chg_type: '',
+  rate: '',
+  tunch: '',
+  fine: '',
 });
 
 export const PurchasePaymentModal: React.FC<Props> = ({
@@ -56,9 +74,15 @@ export const PurchasePaymentModal: React.FC<Props> = ({
   onSave,
   onCancel,
 }) => {
-  const defaultMode = paymentModes[0] || 'CASH';
+  const mergedModes = Array.from(new Set([...SCREENSHOT_MODES, ...paymentModes]));
+  const defaultMode = mergedModes[0] || 'CASH';
   const [draft, setDraft] = useState<PaymentEntryRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [metalNames, setMetalNames] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetchMetalStockFilterOptions().then((o: any) => setMetalNames(o?.items || [])).catch(() => { });
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -67,16 +91,28 @@ export const PurchasePaymentModal: React.FC<Props> = ({
   }, [isOpen, entries, defaultMode]);
 
   const updateField = (index: number, field: keyof PaymentEntryRow, val: any) => {
-    if (field === 'amount' && val !== '' && !/^\d*\.?\d{0,2}$/.test(val)) return;
+    if ((field === 'amount' || field === 'rate' || field === 'tunch') && val !== '' && !/^\d*\.?\d{0,2}$/.test(val)) return;
+    if ((field === 'fine' || field === 'bank_chg_customer' || field === 'bank_chg') && val !== '' && !/^\d*\.?\d{0,3}$/.test(val)) return;
     setDraft((prev) =>
       prev.map((r, i) => {
         if (i !== index) return r;
         if (field === 'ledger_id') {
           const lid = Number(val);
           const opt = ledgerOptions.find((l) => l.id === lid);
-          return { ...r, ledger_id: lid, ledger_name: opt?.ledger_name || '' };
+          return { ...r, ledger_id: lid, ledger_name: opt?.ledger_name || '', bank_name: opt?.ledger_name || r.bank_name || '' };
         }
-        return { ...r, [field]: val };
+        const updated = { ...r, [field]: val };
+        const rate = parseFloat(updated.rate || '0') || 0;
+        const tunch = parseFloat(updated.tunch || '0') || 0;
+        const factor = tunch > 0 ? tunch / 100 : 1;
+        if ((field === 'amount' || field === 'rate' || field === 'tunch') && rate > 0) {
+          const amt = parseFloat(updated.amount || '0') || 0;
+          updated.fine = amt > 0 ? ((amt / rate) * factor).toFixed(3) : '';
+        } else if (field === 'fine' && rate > 0) {
+          const fine = parseFloat(updated.fine || '0') || 0;
+          updated.amount = fine > 0 ? ((fine * rate) / factor).toFixed(2) : '';
+        }
+        return updated;
       })
     );
   };
@@ -119,7 +155,6 @@ export const PurchasePaymentModal: React.FC<Props> = ({
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-white/[0.03]">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Payment Entry</h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Record Cash / Bank / Card / UPI / Cheque payments for this Purchase Voucher</p>
           </div>
           <button type="button" onClick={onCancel} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10">
             <X className="w-4 h-4" />
@@ -141,13 +176,7 @@ export const PurchasePaymentModal: React.FC<Props> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={addRow}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-400 text-xs font-semibold border border-indigo-200 dark:border-indigo-500/20 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Payment Row
-            </button>
+
           </div>
 
           {error && (
@@ -159,44 +188,24 @@ export const PurchasePaymentModal: React.FC<Props> = ({
           <div className="space-y-3">
             {draft.map((row, idx) => (
               <div key={idx} className="p-3.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Payment #{idx + 1}</span>
-                  <button type="button" onClick={() => removeRow(idx)} className="p-1 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer" title="Remove">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                  <div>
+                {/* Top Row: Payment Mode | Ledger / Bank Name | Amount */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Payment Mode</label>
                     <select
                       value={row.payment_mode}
                       onChange={(e) => updateField(idx, 'payment_mode', e.target.value)}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                     >
-                      {paymentModes.map((m) => (
+                      {mergedModes.map((m) => (
                         <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>
                       ))}
                     </select>
                   </div>
 
-                  <div className="lg:col-span-2">
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Ledger / Bank Account</label>
-                    <select
-                      value={row.ledger_id}
-                      onChange={(e) => updateField(idx, 'ledger_id', Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    >
-                      <option value={0}>-- Select Cash / Bank Ledger --</option>
-                      {ledgerOptions.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.ledger_name} ({l.group_name})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
 
-                  <div>
+                  <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Amount (₹)</label>
                     <input
                       type="text"
@@ -207,74 +216,168 @@ export const PurchasePaymentModal: React.FC<Props> = ({
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-right font-mono text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                     />
                   </div>
+                </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Gold / Silver</label>
-                    <select
-                      value={row.metal_type}
-                      onChange={(e) => updateField(idx, 'metal_type', e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    >
-                      <option value="INR">INR (Cash/Bank)</option>
-                      <option value="GOLD">Gold</option>
-                      <option value="SILVER">Silver</option>
-                    </select>
+                {/* Bottom Split: Left (Bank Chg. Customer, Rate, Tunch + Gold/Sil, Fine) | Right (Narration, Batch, Type, Exp Date, Ap.Code, Bank Chg.) */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+                  {/* Left Panel */}
+                  <div className="lg:col-span-5 space-y-2.5 bg-white dark:bg-[#12161f] p-3 rounded-xl border border-slate-200/80 dark:border-white/5">
+                    <div className="grid grid-cols-12 items-center gap-2">
+                      <label className="col-span-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300 leading-tight">Bank Chg. Customer</label>
+                      <div className="col-span-6">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.bank_chg_customer || ''}
+                          onChange={(e) => updateField(idx, 'bank_chg_customer', e.target.value)}
+                          placeholder="0.000"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={row.bank_chg_customer_type || ''}
+                          onChange={(e) => updateField(idx, 'bank_chg_customer_type', e.target.value)}
+                          placeholder="%"
+                          className="w-full px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-center font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 items-center gap-2">
+                      <label className="col-span-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300">Rate</label>
+                      <div className="col-span-8">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.rate || ''}
+                          onChange={(e) => updateField(idx, 'rate', e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-right font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 items-center gap-2">
+                      <label className="col-span-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300">Tunch</label>
+                      <div className="col-span-4">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.tunch || ''}
+                          onChange={(e) => updateField(idx, 'tunch', e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-right font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                      <div className="col-span-4 pl-1">
+                        <MetalNameSelect
+                          metalType={row.metal_type}
+                          metalName={row.metal_name}
+                          itemNames={metalNames}
+                          onChange={(mt, mn) => { updateField(idx, 'metal_type', mt); updateField(idx, 'metal_name', mn); }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 items-center gap-2">
+                      <label className="col-span-4 text-[11px] font-semibold text-slate-600 dark:text-slate-300">Fine</label>
+                      <div className="col-span-8">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.fine || ''}
+                          onChange={(e) => updateField(idx, 'fine', e.target.value)}
+                          placeholder="0.000"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-right font-mono text-xs font-bold text-indigo-700 dark:text-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Batch</label>
-                    <input
-                      type="text"
-                      value={row.batch_no}
-                      onChange={(e) => updateField(idx, 'batch_no', e.target.value)}
-                      placeholder="Batch no."
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    />
-                  </div>
+                  {/* Right Panel */}
+                  <div className="lg:col-span-7 space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Narration</label>
+                      <textarea
+                        rows={2}
+                        value={row.narration}
+                        onChange={(e) => updateField(idx, 'narration', e.target.value)}
+                        placeholder="Payment remarks..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Type</label>
-                    <select
-                      value={row.txn_type}
-                      onChange={(e) => updateField(idx, 'txn_type', e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    >
-                      <option value="PAYMENT">Payment</option>
-                      <option value="ADVANCE">Advance</option>
-                      <option value="ADJUSTMENT">Adjustment</option>
-                    </select>
-                  </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Batch</label>
+                        <input
+                          type="text"
+                          value={row.batch_no}
+                          onChange={(e) => updateField(idx, 'batch_no', e.target.value)}
+                          placeholder="Batch no."
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expiry Date</label>
-                    <input
-                      type="date"
-                      value={row.expiry_date}
-                      onChange={(e) => updateField(idx, 'expiry_date', e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    />
-                  </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Type</label>
+                        <input
+                          type="text"
+                          value={row.txn_type}
+                          onChange={(e) => updateField(idx, 'txn_type', e.target.value)}
+                          placeholder="PAYMENT"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Approval Code</label>
-                    <input
-                      type="text"
-                      value={row.approval_code}
-                      onChange={(e) => updateField(idx, 'approval_code', e.target.value)}
-                      placeholder="Auth / Ref code"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    />
-                  </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Exp Date</label>
+                        <input
+                          type="date"
+                          value={row.expiry_date}
+                          onChange={(e) => updateField(idx, 'expiry_date', e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Narration</label>
-                    <input
-                      type="text"
-                      value={row.narration}
-                      onChange={(e) => updateField(idx, 'narration', e.target.value)}
-                      placeholder="Payment remarks"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    />
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Ap.Code</label>
+                        <input
+                          type="text"
+                          value={row.approval_code}
+                          onChange={(e) => updateField(idx, 'approval_code', e.target.value)}
+                          placeholder="Auth / Ref code"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 items-center gap-2 pt-0.5">
+                      <label className="col-span-3 sm:col-span-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">Bank Chg.</label>
+                      <div className="col-span-6 sm:col-span-4">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.bank_chg || ''}
+                          onChange={(e) => updateField(idx, 'bank_chg', e.target.value)}
+                          placeholder="0.000"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                      <div className="col-span-3 sm:col-span-2">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={row.bank_chg_type || ''}
+                          onChange={(e) => updateField(idx, 'bank_chg_type', e.target.value)}
+                          placeholder="%"
+                          className="w-full px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-center font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

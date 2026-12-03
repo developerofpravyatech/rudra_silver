@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, Trash2, X, Save, AlertCircle } from 'lucide-react';
-import { fetchItemsApi } from '../../services/api';
-import type { ItemRecord } from '../../types';
+import { fetchMetalStockAll } from '../../services/api';
+import type { MetalStockRecord } from '../../types';
 
 export interface MaterialEntryRow {
   mode: 'RECEIPT' | 'PAYMENT';
@@ -52,7 +52,7 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
   const [mode, setMode] = useState<'RECEIPT' | 'PAYMENT'>(initialMode);
   const [draftEntries, setDraftEntries] = useState<MaterialEntryRow[]>([]);
   const [draftNarration, setDraftNarration] = useState('');
-  const [items, setItems] = useState<ItemRecord[]>([]);
+  const [items, setItems] = useState<MetalStockRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -65,12 +65,11 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!isOpen || items.length > 0) return;
-    fetchItemsApi({ limit: 500 })
-      .then((res) => {
-        const list = Array.isArray(res?.items) ? res.items : [];
-        setItems(list);
+    fetchMetalStockAll()
+      .then((list) => {
+        setItems(Array.isArray(list) ? list : []);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isOpen, items.length]);
 
   const visibleIndices = useMemo(() => {
@@ -90,7 +89,7 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
 
   const handleItemSelect = (index: number, itemId: number) => {
     const item = items.find((it) => Number(it.id) === itemId);
-    const mtRaw = String((item as any)?.metal_type || item?.group_name || item?.name || '').toUpperCase();
+    const mtRaw = String((item as any)?.group_name || (item as any)?.metal_type || item?.item_name || '').toUpperCase();
     const metalType: 'GOLD' | 'SILVER' = mtRaw.includes('GOLD') ? 'GOLD' : 'SILVER';
     const defaultTunch = item?.tunch !== undefined && item?.tunch !== null ? String(item.tunch) : '99.90';
 
@@ -105,7 +104,7 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
         return {
           ...row,
           item_id: itemId,
-          item_name: item?.name || '',
+          item_name: item?.item_name || '',
           metal_type: metalType,
           tunch: defaultTunch,
           fine_weight: gr > 0 ? round3(fine) : row.fine_weight,
@@ -242,13 +241,7 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
               </label>
             </div>
 
-            <button
-              type="button"
-              onClick={addRow}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-400 text-xs font-semibold border border-indigo-200 dark:border-indigo-500/20 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Row
-            </button>
+
           </div>
 
           {error && (
@@ -269,7 +262,6 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
                   <th className="px-2.5 py-2 text-right font-semibold text-slate-600 dark:text-slate-300 w-24">Rate</th>
                   <th className="px-2.5 py-2 text-right font-semibold text-slate-600 dark:text-slate-300 w-28">Amount</th>
                   <th className="px-2.5 py-2 text-right font-semibold text-slate-600 dark:text-slate-300 w-16">Pc</th>
-                  <th className="px-2 py-2 text-center font-semibold text-slate-600 dark:text-slate-300 w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.04]">
@@ -286,7 +278,7 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
                           <option value={0}>-- Select Metal Item --</option>
                           {items.map((it) => (
                             <option key={it.id} value={it.id}>
-                              {it.name}
+                              {it.item_name}
                             </option>
                           ))}
                         </select>
@@ -351,16 +343,7 @@ export const PurchaseMaterialEntryModal: React.FC<Props> = ({
                           className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                         />
                       </td>
-                      <td className="px-2 py-1.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() => removeRow(idx)}
-                          className="p-1 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
-                          title="Remove row"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
+
                     </tr>
                   );
                 })}

@@ -34,6 +34,7 @@ import {
   type ReminderRecord,
 } from '../../services/api';
 import { printReport, shareReportOnWhatsApp, type ReportPdfOptions } from '../../utils/reportPdf';
+import { notify } from '../../utils/notify';
 
 const CATEGORIES: Array<{ key: ReminderCategoryKey; label: string }> = [
   { key: 'ALL', label: 'All' },
@@ -90,6 +91,7 @@ export const RemindersPage: React.FC = () => {
   const [summary, setSummary] = useState({ overdue_count: 0, due_today_count: 0, upcoming_count: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   // Create / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -165,8 +167,13 @@ export const RemindersPage: React.FC = () => {
     setFormSaving(true);
     setFormError(null);
     try {
-      if (editingId) await updateReminder(editingId, form);
-      else await createReminder(form);
+      if (editingId) {
+        await updateReminder(editingId, form);
+        notify.success('Reminder updated successfully.');
+      } else {
+        await createReminder(form);
+        notify.success('Reminder created successfully.');
+      }
       setModalOpen(false);
       await load();
     } catch (err: any) {
@@ -177,8 +184,13 @@ export const RemindersPage: React.FC = () => {
   };
 
   const handleComplete = async (id: number) => {
-    await completeReminder(id);
-    await load();
+    try {
+      await completeReminder(id);
+      notify.success('Reminder marked as completed.');
+      await load();
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to complete reminder.');
+    }
   };
 
   const handleSnooze = async (r: ReminderRecord) => {
@@ -191,41 +203,69 @@ export const RemindersPage: React.FC = () => {
       confirmButtonText: 'Snooze',
     });
     if (!res.isConfirmed || !res.value) return;
-    await snoozeReminder(r.id, { snoozed_until: res.value });
-    await load();
+    try {
+      await snoozeReminder(r.id, { snoozed_until: res.value });
+      notify.success(`Reminder snoozed until ${res.value}.`);
+      await load();
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to snooze reminder.');
+    }
   };
 
   const handleDueDateUpdate = async (r: ReminderRecord) => {
     const res = await Swal.fire({
       title: 'Update Due Date',
       input: 'date',
-      inputLabel: `${r.party_name} — ${r.description}`,
+      inputLabel: `${r.party_name}${r.description ? ` — ${r.description}` : ''}`,
       inputValue: r.due_date,
       showCancelButton: true,
       confirmButtonText: 'Update Due Date',
     });
     if (!res.isConfirmed || !res.value) return;
-    await updateReminderDueDate(r.id, res.value);
-    await load();
+    try {
+      await updateReminderDueDate(r.id, res.value);
+      notify.success(`Due date updated to ${res.value}.`);
+      await load();
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to update due date.');
+    }
+  };
+
+  const handleBottomDueDate = () => {
+    const target = rows.find((r) => r.id === selectedId) || rows.find((r) => r.is_flagged === 1);
+    if (!target) {
+      notify.warning('Please select a reminder row (click on a row) to update its Due Date.');
+      return;
+    }
+    void handleDueDateUpdate(target);
   };
 
   const handleToggleFlag = async (id: number) => {
-    await toggleReminderFlag(id);
-    await load();
+    try {
+      await toggleReminderFlag(id);
+      await load();
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to toggle flag.');
+    }
   };
 
   const handleDelete = async (r: ReminderRecord) => {
     const res = await Swal.fire({
       title: 'Delete Reminder?',
-      text: `Remove "${r.description}" for ${r.party_name}?`,
+      text: `Remove "${r.description || r.party_name}" for ${r.party_name}?`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#e11d48',
       confirmButtonText: 'Delete',
     });
     if (!res.isConfirmed) return;
-    await deleteReminder(r.id);
-    await load();
+    try {
+      await deleteReminder(r.id);
+      notify.success('Reminder deleted.');
+      await load();
+    } catch (err: any) {
+      notify.error(err, err?.message || 'Failed to delete reminder.');
+    }
   };
 
   const buildReportOptions = (): ReportPdfOptions => ({
@@ -251,7 +291,7 @@ export const RemindersPage: React.FC = () => {
       { header: 'Amount', dataKey: 'amt', align: 'right' },
     ],
     data: rows.map((r) => ({
-      type: TYPE_LABEL[r.reminder_type] || r.reminder_type,
+      type: r.source_type === 'DAILY_BALANCE' ? 'Balance' : (TYPE_LABEL[r.reminder_type] || r.reminder_type),
       party: r.party_name,
       phone: r.phone || '—',
       desc: r.description,
@@ -305,7 +345,7 @@ export const RemindersPage: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-slate-50 flex items-center gap-2">
               <Bell className="w-5 h-5 text-amber-500" />
-              Dates To Remember
+              Dates To Reminders
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Overdue: <span className="font-bold text-rose-600 dark:text-rose-400">{summary.overdue_count}</span> •
@@ -314,7 +354,10 @@ export const RemindersPage: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-
+            <button type="button" onClick={openCreate}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs cursor-pointer">
+              <Plus className="w-4 h-4" /> New Reminder
+            </button>
             <button type="button" onClick={() => printReport(buildReportOptions())}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
               <Printer className="w-4 h-4" /> Print
@@ -421,11 +464,24 @@ export const RemindersPage: React.FC = () => {
                 ) : rows.map((r) => {
                   const isOver = r.urgency === 'OVERDUE';
                   const isToday = r.urgency === 'DUE_TODAY';
+                  const isSelected = selectedId === r.id;
+                  const typeDisplay = r.source_type === 'DAILY_BALANCE' ? 'Balance' : (TYPE_LABEL[r.reminder_type] || r.reminder_type);
                   return (
-                    <tr key={r.id} className={`transition-colors ${isOver ? 'bg-rose-50/40 dark:bg-rose-500/[0.04]' : isToday ? 'bg-amber-50/40 dark:bg-amber-500/[0.04]' : 'hover:bg-slate-50/60 dark:hover:bg-white/[0.02]'}`}>
+                    <tr
+                      key={r.id}
+                      onClick={() => setSelectedId(r.id)}
+                      className={`transition-colors cursor-pointer ${isSelected
+                        ? 'bg-blue-50/80 dark:bg-blue-500/10 ring-1 ring-inset ring-blue-300 dark:ring-blue-500/30'
+                        : isOver
+                          ? 'bg-rose-50/40 dark:bg-rose-500/[0.04]'
+                          : isToday
+                            ? 'bg-amber-50/40 dark:bg-amber-500/[0.04]'
+                            : 'hover:bg-slate-50/60 dark:hover:bg-white/[0.02]'
+                        }`}
+                    >
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200">
-                          {TYPE_LABEL[r.reminder_type] || r.reminder_type}
+                          {typeDisplay}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 font-semibold text-slate-800 dark:text-slate-100">{r.party_name}</td>
@@ -476,12 +532,16 @@ export const RemindersPage: React.FC = () => {
                             className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-500/10 cursor-pointer">
                             <Clock className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => void handleDueDateUpdate(r)} title="Update Due Date"
+                          <button type="button" onClick={(e) => { e.stopPropagation(); openEdit(r); }} title="Edit Reminder"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 cursor-pointer">
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); void handleDueDateUpdate(r); }} title="Update Due Date"
                             className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10 cursor-pointer">
                             <Calendar className="w-3.5 h-3.5" />
                           </button>
 
-                          <button type="button" onClick={() => void handleDelete(r)} title="Delete"
+                          <button type="button" onClick={(e) => { e.stopPropagation(); void handleDelete(r); }} title="Delete"
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -508,6 +568,27 @@ export const RemindersPage: React.FC = () => {
               </div>
             </div>
           )}
+          {/* Bottom Action Bar (matching old software: Print, Export, Forward, Due Date) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 dark:border-white/5 bg-slate-50/70 dark:bg-white/[0.02]">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => printReport(buildReportOptions())}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer">
+                <Printer className="w-4 h-4" /> Print
+              </button>
+              <button type="button" onClick={handleExportCsv}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer">
+                <FileDown className="w-4 h-4" /> Export
+              </button>
+              <button type="button" onClick={() => void shareReportOnWhatsApp(buildReportOptions())}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-100 cursor-pointer">
+                <Share2 className="w-4 h-4" /> Forward
+              </button>
+            </div>
+            <button type="button" onClick={handleBottomDueDate}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs cursor-pointer">
+              <Calendar className="w-4 h-4" /> Due Date
+            </button>
+          </div>
         </div>
       </div>
 

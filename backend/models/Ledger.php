@@ -87,13 +87,17 @@ class Ledger {
 
     public static function nextCode(): string {
         $db = Database::getConnection();
-        $last = $db->query("SELECT ledger_code FROM ledgers WHERE ledger_code LIKE 'L-%' ORDER BY id DESC LIMIT 1")->fetchColumn();
-        if ($last) {
-            $num = (int)substr($last, 2) + 1;
-        } else {
-            $num = 1;
+        $maxNum = (int)$db->query("SELECT COALESCE(MAX(CAST(SUBSTRING(ledger_code, 3) AS UNSIGNED)), 0) FROM ledgers WHERE ledger_code REGEXP '^L-[0-9]+$'")->fetchColumn();
+        $num = $maxNum + 1;
+        $chk = $db->prepare("SELECT id FROM ledgers WHERE ledger_code = :c LIMIT 1");
+        while (true) {
+            $code = 'L-' . str_pad((string)$num, 4, '0', STR_PAD_LEFT);
+            $chk->execute(['c' => $code]);
+            if (!$chk->fetchColumn()) {
+                return $code;
+            }
+            $num++;
         }
-        return 'L-' . str_pad($num, 4, '0', STR_PAD_LEFT);
     }
 
     public static function create(array $data): array {
@@ -234,11 +238,16 @@ class Ledger {
             $where .= ' AND (voucher_id IS NULL OR voucher_id != :exclude_vid)';
             $params['exclude_vid'] = $excludeVoucherId;
         }
-        $row = $db->prepare("SELECT COALESCE(SUM(debit), 0) AS total_dr, COALESCE(SUM(credit), 0) AS total_cr, SUM(CASE WHEN is_opening = 1 THEN 1 ELSE 0 END) AS has_opening FROM ledger_postings WHERE $where");
+        $row = $db->prepare("SELECT COALESCE(SUM(debit), 0) AS total_dr, COALESCE(SUM(credit), 0) AS total_cr,
+                COALESCE(SUM(fine_gold), 0) AS total_fine_gold, COALESCE(SUM(fine_silver), 0) AS total_fine_silver,
+                SUM(CASE WHEN is_opening = 1 THEN 1 ELSE 0 END) AS has_opening
+            FROM ledger_postings WHERE $where");
         $row->execute($params);
         $data = $row->fetch(PDO::FETCH_ASSOC);
         $dr = (float)($data['total_dr'] ?? 0);
         $cr = (float)($data['total_cr'] ?? 0);
+        $fineGold = (float)($data['total_fine_gold'] ?? 0);
+        $fineSilver = (float)($data['total_fine_silver'] ?? 0);
         $hasOpening = (int)($data['has_opening'] ?? 0) > 0;
 
         // Fetch ledger metadata & linked account metal fine balances
@@ -263,6 +272,11 @@ class Ledger {
             }
         }
 
+        // Account master metal balance is the pre-accounting baseline; posting rows carry
+        // the date-aware movements recorded by vouchers after it.
+        $fineGold += (float)($ledgerMeta['fine_gold'] ?? 0);
+        $fineSilver += (float)($ledgerMeta['fine_silver'] ?? 0);
+
         $balance = $dr - $cr;
         return [
             'ledger_id' => $ledgerId,
@@ -270,8 +284,8 @@ class Ledger {
             'total_credit' => round($cr, 2),
             'balance' => round(abs($balance), 2),
             'balance_type' => $balance >= 0 ? 'DR' : 'CR',
-            'fine_gold' => round((float)($ledgerMeta['fine_gold'] ?? 0), 3),
-            'fine_silver' => round((float)($ledgerMeta['fine_silver'] ?? 0), 3),
+            'fine_gold' => round($fineGold, 3),
+            'fine_silver' => round($fineSilver, 3),
         ];
     }
 

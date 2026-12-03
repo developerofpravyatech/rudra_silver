@@ -25,6 +25,12 @@ class PartyLedgerSync {
         $check->execute(['aid' => $accountId]);
         $existingId = $check->fetchColumn();
 
+        if (!$existingId && !empty($acc['name'])) {
+            $byName = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :name AND status != 'DELETED' LIMIT 1");
+            $byName->execute(['name' => trim((string)$acc['name'])]);
+            $existingId = $byName->fetchColumn();
+        }
+
         $ob = abs((float)($acc['balance_inr'] ?? 0));
         $obType = 'NIL';
         if ($ob > 0) {
@@ -57,11 +63,11 @@ class PartyLedgerSync {
         }
 
         $code = 'L-' . str_pad((string)$accountId, 4, '0', STR_PAD_LEFT);
-        // Ensure code is unique
+        // Ensure code is unique using Ledger::nextCode()
         $cStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_code = :c LIMIT 1");
         $cStmt->execute(['c' => $code]);
         if ($cStmt->fetchColumn()) {
-            $code = 'L-A' . $accountId . '-' . rand(10, 99);
+            $code = \Models\Ledger::nextCode();
         }
 
         $ins = $db->prepare("

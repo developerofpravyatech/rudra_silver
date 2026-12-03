@@ -166,6 +166,32 @@ class AccountingVoucherController {
         $allocs->execute(['id' => $id]);
         $voucher['allocations'] = $allocs->fetchAll(PDO::FETCH_ASSOC);
 
+        // Linked Purchase Returns summary (if any)
+        $vNoStr = trim((string)($voucher['series'] ?? '')) !== ''
+            ? trim((string)$voucher['series']) . '/' . (string)$voucher['voucher_no']
+            : (string)$voucher['voucher_no'];
+        $retStmt = $db->prepare("
+            SELECT
+                COALESCE(SUM(CASE WHEN UPPER(metal_type) LIKE '%GOLD%' THEN return_weight ELSE 0 END), 0) AS return_gold,
+                COALESCE(SUM(CASE WHEN UPPER(metal_type) NOT LIKE '%GOLD%' THEN return_weight ELSE 0 END), 0) AS return_silver,
+                COALESCE(SUM(total_amount), 0) AS return_amount,
+                COALESCE(SUM(return_pieces), 0) AS return_pieces,
+                COALESCE(SUM(return_weight), 0) AS return_weight
+            FROM purchase_returns
+            WHERE deleted_at IS NULL
+              AND status = 'POSTED'
+              AND (original_voucher_no = :vno1 OR original_voucher_no = :vno2)
+        ");
+        $retStmt->execute(['vno1' => $vNoStr, 'vno2' => (string)$voucher['voucher_no']]);
+        $retRow = $retStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $voucher['return_summary'] = [
+            'gold'   => round((float)($retRow['return_gold'] ?? 0), 3),
+            'silver' => round((float)($retRow['return_silver'] ?? 0), 3),
+            'amount' => round((float)($retRow['return_amount'] ?? 0), 2),
+            'pieces' => (int)($retRow['return_pieces'] ?? 0),
+            'weight' => round((float)($retRow['return_weight'] ?? 0), 3),
+        ];
+
         echo json_encode(['success' => true, 'data' => $voucher]);
     }
 
@@ -245,7 +271,8 @@ class AccountingVoucherController {
             return;
         }
         $hasEntries = !empty($data['entries']) && is_array($data['entries']);
-        if (empty($data['account_id']) && !$hasEntries) {
+        $hasPurchaseItems = $voucherType === 'PURCHASE' && (!empty($data['purchase_items']) || !empty($data['material_entries']));
+        if (empty($data['account_id']) && !$hasEntries && !$hasPurchaseItems) {
             http_response_code(422);
             echo json_encode(['success' => false, 'message' => 'Account is required']);
             return;
@@ -254,7 +281,7 @@ class AccountingVoucherController {
         if ($amount <= 0 && $hasEntries) {
             $amount = array_reduce($data['entries'], fn($s, $e) => $s + (float)($e['credit'] ?? $e['credit_amount'] ?? 0), 0.0);
         }
-        if ($amount <= 0) {
+        if ($amount <= 0 && !$hasPurchaseItems) {
             http_response_code(422);
             echo json_encode(['success' => false, 'message' => 'Amount must be greater than zero']);
             return;
@@ -338,13 +365,20 @@ class AccountingVoucherController {
                 if ($voucherType !== 'PURCHASE' || empty($data['payment_entries'])) {
                     self::assertNoSameAccountBothSides($normalized);
                 }
+                self::applyPartyFine($normalized, $data, $voucherType);
                 AccountingEngine::post($voucherId, $voucherType, $vDate, $normalized, $data['narration'] ?? '');
             } else {
-                $entries = self::buildAutoEntries($voucherType, $data, $db);
-                if (empty($entries)) {
+                if ($amount > 0) {
+                    $data['account_id'] = $accId;
+                    $entries = self::buildAutoEntries($voucherType, $data, $db);
+                    if (empty($entries)) {
+                        throw new \Exception("Unable to build balanced accounting entries for {$voucherType}.");
+                    }
+                    self::applyPartyFine($entries, $data, $voucherType);
+                    AccountingEngine::post($voucherId, $voucherType, $vDate, $entries, $data['narration'] ?? '');
+                } elseif ($voucherType !== 'PURCHASE') {
                     throw new \Exception("Unable to build balanced accounting entries for {$voucherType}.");
                 }
-                AccountingEngine::post($voucherId, $voucherType, $vDate, $entries, $data['narration'] ?? '');
             }
 
             // Apply invoice allocations for RECEIPT / PAYMENT
@@ -470,10 +504,12 @@ class AccountingVoucherController {
                 if ($voucherType !== 'PURCHASE' || empty($data['payment_entries'])) {
                     self::assertNoSameAccountBothSides($normalized);
                 }
+                self::applyPartyFine($normalized, $data, $voucherType);
                 AccountingEngine::post($id, $voucherType, $vDate, $normalized, $data['narration'] ?? '');
             } else {
                 $entries = self::buildAutoEntries($voucherType, array_merge($data, ['account_id' => $accId, 'amount' => $amount]), $db);
                 if (!empty($entries)) {
+                    self::applyPartyFine($entries, $data, $voucherType);
                     AccountingEngine::post($id, $voucherType, $vDate, $entries, $data['narration'] ?? '');
                 }
             }
@@ -637,11 +673,49 @@ class AccountingVoucherController {
         return [$crAccId > 0 ? $crAccId : $anyAccId, $drAccId];
     }
 
+    /**
+     * Attach the current voucher's signed fine-metal effect (gold/silver) to the party posting.
+     * Purchase reduces the party metal balance, so the frontend sends negative values.
+     */
+    private static function applyPartyFine(array &$entries, array $data, string $voucherType): void {
+        if ($voucherType !== 'PURCHASE') return;
+        $supplierLedgerId = (int)($data['supplier_ledger_id'] ?? 0);
+        $fineGold = round((float)($data['party_fine_gold'] ?? 0), 3);
+        $fineSilver = round((float)($data['party_fine_silver'] ?? 0), 3);
+        if ($supplierLedgerId <= 0 || ($fineGold == 0.0 && $fineSilver == 0.0)) return;
+
+        $target = null;
+        foreach ($entries as $i => $e) {
+            if ((int)($e['ledger_id'] ?? 0) === $supplierLedgerId && (float)($e['credit'] ?? $e['credit_amount'] ?? 0) > 0) {
+                $target = $i;
+                break;
+            }
+        }
+        if ($target === null) {
+            foreach ($entries as $i => $e) {
+                if ((int)($e['ledger_id'] ?? 0) === $supplierLedgerId) {
+                    $target = $i;
+                    break;
+                }
+            }
+        }
+        if ($target === null) return;
+
+        $entries[$target]['fine_gold'] = $fineGold;
+        $entries[$target]['fine_silver'] = $fineSilver;
+    }
+
     private static function buildAutoEntries(string $voucherType, array $data, $db): array {
         $amount = (float)($data['amount'] ?? $data['net_amount'] ?? 0);
         if ($amount <= 0) return [];
 
-        $partyLedger = PartyLedgerSync::syncAccount((int)$data['account_id']);
+        $partyLedger = !empty($data['supplier_ledger_id']) ? (int)$data['supplier_ledger_id'] : null;
+        if (!$partyLedger && !empty($data['account_id'])) {
+            $partyLedger = PartyLedgerSync::syncAccount((int)$data['account_id']);
+        }
+        if (!$partyLedger && $voucherType === 'PURCHASE') {
+            $partyLedger = PartyLedgerSync::getSystemLedger('Cash in Hand', 'Cash in Hand', 'ASSET');
+        }
         if (!$partyLedger) return [];
 
         $cashOrBankLedger = null;
@@ -883,10 +957,12 @@ class AccountingVoucherController {
         $insStmt = $db->prepare("
             INSERT INTO payment_splits (
                 voucher_id, payment_mode, ledger_id, amount, metal_type,
-                reference_no, batch_no, txn_type, narration, expiry_date, approval_code, bank_name
+                reference_no, batch_no, txn_type, narration, expiry_date, approval_code, bank_name,
+                bank_chg_customer, bank_chg_customer_type, bank_chg, bank_chg_type, rate, tunch, fine_weight
             ) VALUES (
                 :vid, :pmode, :lid, :amt, :mtype,
-                :ref, :batch, :ttype, :narr, :exp, :app_code, :bank
+                :ref, :batch, :ttype, :narr, :exp, :app_code, :bank,
+                :bcc, :bcct, :bc, :bct, :rate, :tunch, :fine
             )
         ");
 
@@ -920,6 +996,13 @@ class AccountingVoucherController {
                 'exp'      => $expDate ?: null,
                 'app_code' => substr(trim((string)($p['approval_code'] ?? '')), 0, 60) ?: null,
                 'bank'     => substr(trim((string)($p['bank_name'] ?? '')), 0, 80) ?: null,
+                'bcc'      => round((float)($p['bank_chg_customer'] ?? 0), 3),
+                'bcct'     => substr(trim((string)($p['bank_chg_customer_type'] ?? '')), 0, 10),
+                'bc'       => round((float)($p['bank_chg'] ?? 0), 3),
+                'bct'      => substr(trim((string)($p['bank_chg_type'] ?? '')), 0, 10),
+                'rate'     => round((float)($p['rate'] ?? 0), 2),
+                'tunch'    => round((float)($p['tunch'] ?? 0), 2),
+                'fine'     => round((float)($p['fine_weight'] ?? 0), 3),
             ]);
             if ($txnType === 'RECEIPT') {
                 $totalPaid -= $amt;
@@ -991,7 +1074,7 @@ class AccountingVoucherController {
             )
         ");
 
-        $allowedCats = ['ADJUST', 'GOLD_BHAV', 'SILVER_BHAV', 'TRANSFER', 'BALANCE_ADJUST', 'COMMISSION'];
+        $allowedCats = ['ADJUST', 'GOLD_BHAV', 'SILVER_BHAV', 'TRANSFER', 'BALANCE_ADJUST', 'COMMISSION', 'ADD', 'LESS', 'ROUND_OFF'];
 
         foreach ($adjustments as $a) {
             $cat = strtoupper(trim((string)($a['adj_category'] ?? '')));

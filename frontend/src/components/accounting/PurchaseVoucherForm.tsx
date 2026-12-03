@@ -39,6 +39,7 @@ import {
 import {
   fetchLedgerDropdown,
   fetchLedgerBalance,
+  fetchLedgerBook,
   fetchNextVoucherNo,
   fetchVoucherSeriesList,
   fetchVoucherBranches,
@@ -51,6 +52,7 @@ import {
   cancelAccountingVoucherInvoice,
   fetchAccountingVoucherById,
   type LedgerBalanceResult,
+  type LedgerBookEntry,
 } from '../../services/api';
 import type { ItemRecord } from '../../types';
 
@@ -62,6 +64,9 @@ interface LedgerOption {
   account_type?: string;
   mobile?: string;
   city?: string;
+  account_balance_inr?: number;
+  account_fine_gold?: number;
+  account_fine_silver?: number;
 }
 
 interface VoucherRow {
@@ -112,16 +117,16 @@ const createBlankRow = (type: 'Dr' | 'Cr' = 'Dr'): VoucherRow => ({
   narration: '',
 });
 
-const createBlankPurchaseItem = (defaultUnit = 'GMS'): PurchaseItemRow => ({
+const createBlankPurchaseItem = (defaultUnit = 'GM'): PurchaseItemRow => ({
   type: 'P',
   item_id: 0,
   item_name: '',
   remarks: '',
-  pieces: '1',
+  pieces: '0',
   gross_weight: '',
   less_weight: '0.000',
   net_weight: '0.000',
-  unit: defaultUnit,
+  unit: 'defaultUnit',
   tunch: '',
   wastage: '0.00',
   rate: '',
@@ -134,32 +139,59 @@ const createBlankPurchaseItem = (defaultUnit = 'GMS'): PurchaseItemRow => ({
   total_amount: '0.00',
 });
 
-const recalcPurchaseItem = (row: PurchaseItemRow): PurchaseItemRow => {
+const computePurchaseAmounts = (row: PurchaseItemRow) => {
   const gr = parseFloat(row.gross_weight) || 0;
   const less = parseFloat(row.less_weight) || 0;
   const net = Math.max(0, Math.round((gr - less) * 1000) / 1000);
   const tunch = parseFloat(row.tunch) || 0;
   const wstg = parseFloat(row.wastage) || 0;
   const effPurity = tunch + wstg;
-  const fine = Math.round(((net * effPurity) / 100) * 1000) / 1000;
+  // Legacy rule: per-row Fine is rounded to a whole number.
+  const fine = Math.round((net * effPurity) / 100);
   const rate = parseFloat(row.rate) || 0;
-  const metalAmt = Math.round(fine * rate * 100) / 100;
+  // Rate is entered per kg (old-software convention); convert to per gram.
+  const metalAmt = fine * (rate / 1000);
   const labourRate = parseFloat(row.labour) || 0;
   const pcs = parseInt(row.pieces || '1', 10) || 1;
+  // Weight-based labour rate is a per-gram rate applied directly to weight (old-software convention).
+  const labourRatePerGram = labourRate;
   let labourAmt = 0;
-  if (row.labour_on === 'PER_GRAM_GROSS') labourAmt = Math.round(gr * labourRate * 100) / 100;
-  else if (row.labour_on === 'PER_PIECE') labourAmt = Math.round(pcs * labourRate * 100) / 100;
-  else if (row.labour_on === 'PERCENTAGE') labourAmt = Math.round(((metalAmt * labourRate) / 100) * 100) / 100;
-  else labourAmt = Math.round(net * labourRate * 100) / 100;
+  if (row.labour_on === 'PER_GRAM_GROSS') labourAmt = gr * labourRatePerGram;
+  else if (row.labour_on === 'PER_PIECE') labourAmt = pcs * labourRate;
+  else if (row.labour_on === 'PERCENTAGE') labourAmt = (metalAmt * labourRate) / 100;
+  else labourAmt = net * labourRatePerGram;
   const otherAmt = parseFloat(row.other) || 0;
-  const total = Math.round((metalAmt + labourAmt + otherAmt) * 100) / 100;
+  // Legacy rule: row Total is rounded to a whole number per row.
+  const total = Math.round(metalAmt + labourAmt + otherAmt);
+  return { net, fine, metalAmt, labourAmt, otherAmt, total };
+};
 
+const recalcPurchaseItem = (row: PurchaseItemRow): PurchaseItemRow => {
+  const { net, fine, total } = computePurchaseAmounts(row);
   return {
     ...row,
     net_weight: net.toFixed(3),
     fine_weight: fine.toFixed(3),
     total_amount: total.toFixed(2),
   };
+};
+
+// Purchase/Sales control accounts are nominal ledgers, not parties.
+// They must never be treated as the supplier when resolving the party balance.
+const isNominalLedgerGroup = (groupName?: string): boolean =>
+  /purchase\s*accounts?|sales\s*accounts?/i.test((groupName || '').trim());
+
+// The old software labels the carried Bal. with the party's last bill before this
+// voucher (e.g. "Bal. [276-04/11/26]"), so pick that same entry from the ledger book.
+const priorLedgerEntry = (entries: LedgerBookEntry[] | undefined, currentVoucherId: number | null) => {
+  const list = Array.isArray(entries) ? entries : [];
+  return [...list].reverse().find((e) => !currentVoucherId || Number(e.voucher_id) !== currentVoucherId);
+};
+
+const shortDate = (iso?: string): string => {
+  if (!iso) return '';
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return y && m && d ? `${d}/${m}/${y.slice(2)}` : iso;
 };
 
 const SearchablePartySelect: React.FC<{
@@ -302,10 +334,12 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const [branches, setBranches] = useState<Array<{ id: number; code: string; name: string; phone?: string }>>([]);
   const [ledgerOptions, setLedgerOptions] = useState<LedgerOption[]>([]);
   const [itemOptions, setItemOptions] = useState<ItemRecord[]>([]);
-  const [unitOptions, setUnitOptions] = useState<Array<{ id: number; code: string; name: string }>>([{ id: 1, code: 'GMS', name: 'Grams' }]);
+  const [unitOptions, setUnitOptions] = useState<Array<{ id: number; code: string; name: string }>>([{ id: 1, code: 'GMS', name: 'Grams' }, { id: 2, code: 'GM', name: 'Gram' }, { id: 3, code: 'WT', name: 'Weight' }]);
   const [paymentModes, setPaymentModes] = useState<string[]>(['CASH', 'CARD', 'CHEQUE', 'UPI', 'ONLINE', 'OTHER']);
   const [ledgerBalances, setLedgerBalances] = useState<Record<number, LedgerBalanceResult>>({});
   const [balanceLoading, setBalanceLoading] = useState<Record<number, boolean>>({});
+  // Previous ledger entry (bill no + date) that the carried Bal. belongs to, as the old software prints it.
+  const [partyPrevEntry, setPartyPrevEntry] = useState<{ ref?: string; date?: string }>({});
 
   // 3. Material Entry (4-Metal Receipt / 5-Metal Paid)
   const [materialModalOpen, setMaterialModalOpen] = useState(false);
@@ -325,9 +359,19 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const [transferModalCat, setTransferModalCat] = useState<'ADJUST' | 'TRANSFER' | 'BALANCE_ADJUST' | null>(null);
   const [commissionModalOpen, setCommissionModalOpen] = useState(false);
   const [finalAmountModalOpen, setFinalAmountModalOpen] = useState(false);
+  const [billTaxAmt, setBillTaxAmt] = useState<string>('');
+  const [billTaxTouched, setBillTaxTouched] = useState(false);
+  const loadedNetAmountRef = useRef<number | null>(null);
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [finalCashPaid, setFinalCashPaid] = useState<number>(0);
   const [finalAccountId, setFinalAccountId] = useState<number>(0);
+  const [returnSummary, setReturnSummary] = useState<{ gold: number; silver: number; amount: number; pieces: number; weight: number }>({
+    gold: 0,
+    silver: 0,
+    amount: 0,
+    pieces: 0,
+    weight: 0,
+  });
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const [voucherMeta, setVoucherMeta] = useState<{ account_city?: string; account_mobile?: string; branch_name?: string; branch_phone?: string }>({});
@@ -348,11 +392,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const loadLedgerBalance = useCallback(async (ledgerId: number, excludeVid?: number | null) => {
+  const loadLedgerBalance = useCallback(async (ledgerId: number, excludeVid?: number | null, asOn?: string) => {
     if (!ledgerId || ledgerId <= 0) return;
     setBalanceLoading((prev) => ({ ...prev, [ledgerId]: true }));
     try {
-      const data = await fetchLedgerBalance(ledgerId, { excludeVoucherId: excludeVid || null });
+      const data = await fetchLedgerBalance(ledgerId, { asOn, excludeVoucherId: excludeVid || null });
       setLedgerBalances((prev) => ({ ...prev, [ledgerId]: data }));
     } catch {
       // ignore
@@ -389,6 +433,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             account_type: acc?.account_type,
             mobile: acc?.mobile,
             city: acc?.city,
+            account_balance_inr: acc ? Number(acc.balance_inr || 0) : undefined,
+            account_fine_gold: acc ? Number(acc.balance_fine_gold || 0) : undefined,
+            account_fine_silver: acc ? Number(acc.balance_fine_silver || 0) : undefined,
           };
         });
 
@@ -423,8 +470,18 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       setCommonNarration(v.narration || '');
       setMaterialNarration(v.material_narration || '');
       setDiscountAmount(Number(v.discount_amount || 0));
+      loadedNetAmountRef.current = Number(v.net_amount || 0);
+      setBillTaxTouched(false);
+      setBillTaxAmt('');
       setFinalAccountId(Number(v.final_account_id || 0));
       setFinalCashPaid(0);
+      setReturnSummary({
+        gold: Number(v.return_summary?.gold || 0),
+        silver: Number(v.return_summary?.silver || 0),
+        amount: Number(v.return_summary?.amount || 0),
+        pieces: Number(v.return_summary?.pieces || 0),
+        weight: Number(v.return_summary?.weight || 0),
+      });
       setPrevId(v.prev_id ? Number(v.prev_id) : null);
       setNextId(v.next_id ? Number(v.next_id) : null);
 
@@ -517,6 +574,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           narration: p.narration || '',
           expiry_date: p.expiry_date || '',
           approval_code: p.approval_code || '',
+          bank_name: p.bank_name || p.ledger_name || '',
+          bank_chg_customer: p.bank_chg_customer !== undefined ? Number(p.bank_chg_customer).toFixed(3) : '',
+          bank_chg_customer_type: p.bank_chg_customer_type || '',
+          bank_chg: p.bank_chg !== undefined ? Number(p.bank_chg).toFixed(3) : '',
+          bank_chg_type: p.bank_chg_type || '',
+          rate: p.rate !== undefined ? Number(p.rate).toFixed(2) : '',
+          tunch: p.tunch !== undefined ? Number(p.tunch).toFixed(2) : '',
+          fine: p.fine_weight !== undefined ? Number(p.fine_weight).toFixed(3) : '',
         }));
         setReceiptEntries(mappedPays.filter((p) => p.txn_type === 'RECEIPT'));
         setPaymentEntries(mappedPays.filter((p) => p.txn_type !== 'RECEIPT'));
@@ -542,7 +607,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         while (mapped.length < 2) mapped.push(createBlankRow('Cr'));
         setRows(mapped);
         const ids = Array.from(new Set<number>(mapped.map((r) => r.ledger_id).filter((lid) => lid > 0)));
-        ids.forEach((lid) => { void loadLedgerBalance(lid, id); });
+        ids.forEach((lid) => { void loadLedgerBalance(lid, id, v.voucher_date || undefined); });
       } else {
         setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
       }
@@ -566,8 +631,12 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     setPaymentEntries([]);
     setAdjustments([]);
     setDiscountAmount(0);
+    setBillTaxAmt('');
+    setBillTaxTouched(false);
+    loadedNetAmountRef.current = null;
     setFinalCashPaid(0);
     setFinalAccountId(0);
+    setReturnSummary({ gold: 0, silver: 0, amount: 0, pieces: 0, weight: 0 });
     setPurchaseItems([createBlankPurchaseItem()]);
     setVoucherMeta({});
     setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
@@ -628,8 +697,12 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   };
 
   // Purchase Item Grid Handlers
-  const addPurchaseItemRow = () => setPurchaseItems((prev) => [...prev, createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')]);
+  const addPurchaseItemRow = () => {
+    setError(null);
+    setPurchaseItems((prev) => [...prev, createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')]);
+  };
   const removePurchaseItemRow = (idx: number) => {
+    setError(null);
     setPurchaseItems((prev) => (prev.length <= 1 ? [createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')] : prev.filter((_, i) => i !== idx)));
   };
   const handlePurchaseItemSelect = (idx: number, itemId: number) => {
@@ -680,7 +753,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     const opt = ledgerOptions.find((o) => o.id === ledgerId);
     setRows((prev) => prev.map((r, idx) => (idx === index ? { ...r, ledger_id: ledgerId, ledger_name: opt?.ledger_name || '' } : r)));
     setActiveRowIndex(index);
-    if (ledgerId > 0) void loadLedgerBalance(ledgerId, isEdit ? currentId : null);
+    if (ledgerId > 0) void loadLedgerBalance(ledgerId, isEdit ? currentId : null, date || undefined);
   };
   const handleAmountChange = (index: number, side: 'debit' | 'credit', val: string) => {
     if (val !== '' && !/^\d*\.?\d{0,2}$/.test(val)) return;
@@ -703,6 +776,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const itemOtherTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.other) || 0), 0);
   const itemFineTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
   const itemAmountTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0);
+  // Labour / metal amounts derived from the same per-row computation used for the row Total.
+  const itemLabourAmtTotal = purchaseItems.reduce((s, r) => s + computePurchaseAmounts(r).labourAmt, 0);
+  const itemMetalAmtTotal = purchaseItems.reduce((s, r) => s + computePurchaseAmounts(r).metalAmt, 0);
   const itemMetalValueTotal = Math.max(0, itemAmountTotal - itemLabourTotal - itemOtherTotal);
 
   const itemGoldGross = purchaseItems
@@ -713,22 +789,88 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     .reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
   const itemSilverGross = Math.max(0, itemGrossTotal - itemGoldGross);
 
-  const adjustmentsNetAmount = adjustments.reduce((s, a) => {
+  const itemGoldFine = purchaseItems
+    .filter((r) => {
+      const it = itemOptions.find((o) => Number(o.id) === r.item_id);
+      return String((it as any)?.metal_type || r.item_name || '').toUpperCase().includes('GOLD');
+    })
+    .reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
+  const itemSilverFine = Math.max(0, itemFineTotal - itemGoldFine);
+
+  const getGridAdj = (cat: 'ADD' | 'LESS' | 'ROUND_OFF') =>
+    adjustments.find((a) => a.adj_category === cat);
+
+  const updateGridAdj = (
+    cat: 'ADD' | 'LESS' | 'ROUND_OFF',
+    field: 'gold_weight' | 'silver_weight' | 'amount',
+    val: string
+  ) => {
+    if (val !== '' && !/^-?\d*\.?\d{0,3}$/.test(val)) return;
+    setAdjustments((prev) => {
+      const existing = prev.find((a) => a.adj_category === cat) || {
+        adj_category: cat,
+        txn_side: cat === 'LESS' ? 'CR' : 'DR',
+        account_id: 0,
+        related_account_name: '',
+        weight: '0.000',
+        gold_weight: '0.000',
+        silver_weight: '0.000',
+        tunch: '0.00',
+        second_tunch: '0.00',
+        rate: '0.00',
+        comm_on: '',
+        percentage: '0',
+        amount: '0.00',
+        narration: cat,
+      };
+      const updated = { ...existing, [field]: val };
+      return [...prev.filter((a) => a.adj_category !== cat), updated];
+    });
+  };
+
+  const addAdj = getGridAdj('ADD');
+  const lessAdj = getGridAdj('LESS');
+  const roundAdj = getGridAdj('ROUND_OFF');
+
+  const gridAddAmt = parseFloat(addAdj?.amount || '0') || 0;
+  const gridLessAmt = parseFloat(lessAdj?.amount || '0') || 0;
+  const gridRoundAmt = parseFloat(roundAdj?.amount || '0') || 0;
+  const gridAdjustAmt = gridAddAmt - gridLessAmt + gridRoundAmt;
+  const gridAdjustGold = (parseFloat(addAdj?.gold_weight || '0') || 0) - (parseFloat(lessAdj?.gold_weight || '0') || 0) + (parseFloat(roundAdj?.gold_weight || '0') || 0);
+  const gridAdjustSilver = (parseFloat(addAdj?.silver_weight || '0') || 0) - (parseFloat(lessAdj?.silver_weight || '0') || 0) + (parseFloat(roundAdj?.silver_weight || '0') || 0);
+
+  const otherAdjRows = adjustments.filter((a) => a.adj_category !== 'ADD' && a.adj_category !== 'LESS' && a.adj_category !== 'ROUND_OFF');
+  const signedAdjustmentWeight = (a: (typeof adjustments)[number], field: 'gold_weight' | 'silver_weight') => {
+    const wt = parseFloat(a[field] || '0') || 0;
+    return a.adj_category === 'ADJUST' && a.txn_side === 'CR' ? -wt : wt;
+  };
+  const otherAdjustmentsAmt = otherAdjRows.reduce((s, a) => {
     const amt = parseFloat(a.amount) || 0;
     if (a.adj_category === 'ADJUST' && a.txn_side === 'CR') return s - amt;
     return s + amt;
   }, 0);
+  const otherAdjustmentsGold = otherAdjRows.reduce((s, a) => s + signedAdjustmentWeight(a, 'gold_weight'), 0);
+  const otherAdjustmentsSilver = otherAdjRows.reduce((s, a) => s + signedAdjustmentWeight(a, 'silver_weight'), 0);
+
+  const adjustmentsNetAmount = gridAdjustAmt + otherAdjustmentsAmt;
 
   const materialNetGold = materialEntries.filter((m) => m.metal_type === 'GOLD').reduce((s, m) => s + (m.mode === 'RECEIPT' ? 1 : -1) * (parseFloat(m.fine_weight) || 0), 0);
   const materialNetSilver = materialEntries.filter((m) => m.metal_type === 'SILVER').reduce((s, m) => s + (m.mode === 'RECEIPT' ? 1 : -1) * (parseFloat(m.fine_weight) || 0), 0);
   const totalReceipt = receiptEntries.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
   const totalPaid = paymentEntries.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0);
 
+  const activePurchaseRows = purchaseItems.filter(
+    (it) => it.item_id > 0 || (parseFloat(it.gross_weight) || 0) > 0 || (parseFloat(it.total_amount) || 0) > 0
+  );
+
   const totalDr = rows.reduce((sum, r) => sum + (parseFloat(r.debit_amount) || 0), 0);
   const totalCr = rows.reduce((sum, r) => sum + (parseFloat(r.credit_amount) || 0), 0);
-  const grossVoucherTotal = totalDr > 0 ? totalDr : itemAmountTotal;
-  const billTotalAfterDiscount = Math.max(0, grossVoucherTotal - discountAmount + adjustmentsNetAmount);
-  const effectiveVoucherTotal = billTotalAfterDiscount;
+  const grossVoucherTotal = activePurchaseRows.length > 0 ? itemAmountTotal : totalDr;
+  // Bill Total carries only ADD / LESS / ROUND OFF; other adjustments are shown and applied separately.
+  const billTotalAfterDiscount = Math.max(0, grossVoucherTotal - returnSummary.amount - discountAmount + gridAdjustAmt);
+  const manualBillTaxValue = parseFloat(billTaxAmt);
+  const hasManualBillTax = billTaxTouched && billTaxAmt.trim() !== '' && Number.isFinite(manualBillTaxValue);
+  const effectiveVoucherTotal = hasManualBillTax ? Math.max(0, manualBillTaxValue) : billTotalAfterDiscount;
   const outstandingBalance = Math.max(0, effectiveVoucherTotal - totalPaid - finalCashPaid + totalReceipt);
   const difference = Math.abs(totalDr - totalCr);
   const isBalanced = difference < 0.01 && totalDr > 0;
@@ -736,6 +878,143 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const activeLedgerId = rows[activeRowIndex]?.ledger_id || rows.find((r) => r.ledger_id > 0)?.ledger_id || 0;
   const activeLedger = ledgerOptions.find((l) => l.id === activeLedgerId);
   const activeBalance = activeLedgerId > 0 ? ledgerBalances[activeLedgerId] : undefined;
+
+  const supplierLedgerId = (() => {
+    const groupOf = (id: number) => ledgerOptions.find((l) => l.id === id)?.group_name;
+    const isParty = (id: number) => !isNominalLedgerGroup(groupOf(id));
+    const partyRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0 && isParty(r.ledger_id))
+      || rows.find((r) => r.ledger_id > 0 && isParty(r.ledger_id));
+    return partyRow?.ledger_id || 0;
+  })();
+  const supplierLedger = supplierLedgerId > 0 ? ledgerOptions.find((l) => l.id === supplierLedgerId) : undefined;
+  const supplierPrevBal = supplierLedgerId > 0 ? ledgerBalances[supplierLedgerId] : undefined;
+  const ledgerPrevAmt = Number(supplierPrevBal?.balance || 0);
+  const ledgerPrevGold = Number(supplierPrevBal?.fine_gold || 0);
+  const ledgerPrevSilver = Number(supplierPrevBal?.fine_silver || 0);
+  // Ledger postings carry no metal amounts, so for party ledgers that have a linked
+  // account master, fall back to the account's maintained balance for any component
+  // the ledger has no value for (mirrors the previous software's party balance).
+  const accountPrevAmt = Number(supplierLedger?.account_balance_inr || 0);
+  const accountPrevGold = Number(supplierLedger?.account_fine_gold || 0);
+  const accountPrevSilver = Number(supplierLedger?.account_fine_silver || 0);
+  const prevGoldWithFallback = ledgerPrevGold !== 0 ? ledgerPrevGold : accountPrevGold;
+  const prevSilverWithFallback = ledgerPrevSilver !== 0 ? ledgerPrevSilver : accountPrevSilver;
+  const prevSignedAmt = ledgerPrevAmt !== 0
+    ? (supplierPrevBal?.balance_type === 'CR' ? -ledgerPrevAmt : ledgerPrevAmt)
+    : accountPrevAmt;
+  const prevGoldBal = prevGoldWithFallback;
+  const prevSilverBal = prevSilverWithFallback;
+
+  const billGoldTotal = itemGoldFine - returnSummary.gold + gridAdjustGold;
+  const billSilverTotal = itemSilverFine - returnSummary.silver + gridAdjustSilver;
+  // Net Balance convention: Net = Previous Balance + Signed Bill Total + Signed Adjustments.
+  // A purchase bill is a credit, so its signed value is negative; add it (never subtract a negative twice).
+  const signedBillGold = -billGoldTotal;
+  const signedBillSilver = -billSilverTotal;
+  const signedBillAmt = -effectiveVoucherTotal;
+  const fineAdjustGold = materialNetGold + otherAdjustmentsGold;
+  const fineAdjustSilver = materialNetSilver + otherAdjustmentsSilver;
+  const netBalGold = prevGoldBal + signedBillGold + fineAdjustGold;
+  const netBalSilver = prevSilverBal + signedBillSilver + fineAdjustSilver;
+  const netBalAmt = prevSignedAmt + signedBillAmt + totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt;
+  // Signed metal movement this voucher writes to the party ledger.
+  const partyFineGoldEffect = signedBillGold + fineAdjustGold;
+  const partyFineSilverEffect = signedBillSilver + fineAdjustSilver;
+
+  // Keep the Bal. row in sync with the voucher date and the resolved party ledger.
+  useEffect(() => {
+    if (supplierLedgerId <= 0) {
+      setPartyPrevEntry({});
+      return;
+    }
+    void loadLedgerBalance(supplierLedgerId, currentId, date || undefined);
+    let cancelled = false;
+    fetchLedgerBook(supplierLedgerId, undefined, date || undefined)
+      .then((book) => {
+        if (cancelled) return;
+        const prior = priorLedgerEntry(book?.entries, currentId);
+        setPartyPrevEntry({
+          ref: prior?.voucher_no
+            ? String(prior.voucher_no)
+            : (!prior?.is_opening ? (prior?.reference_no || undefined) : undefined),
+          date: prior?.posting_date || undefined,
+        });
+      })
+      .catch(() => { if (!cancelled) setPartyPrevEntry({}); });
+    return () => { cancelled = true; };
+  }, [supplierLedgerId, date, currentId, loadLedgerBalance]);
+
+  // Saved popup entries shown in the right-side voucher summary (below Round Off).
+  // Reuses existing saved state only; values are dynamic, never hardcoded.
+  type SavedEntrySummary = { key: string; name: string; detail: string };
+  const savedEntrySummaries: SavedEntrySummary[] = [];
+  receiptEntries.forEach((r, i) => {
+    const bits = [
+      r.payment_mode,
+      r.amount ? `₹${r.amount}` : '',
+      r.metal_type && r.metal_type !== 'INR' ? r.metal_type : '',
+    ].filter(Boolean);
+    savedEntrySummaries.push({ key: `rcpt-${i}`, name: 'RECEIPT', detail: bits.join(' · ') });
+  });
+  paymentEntries.forEach((p, i) => {
+    const bits = [
+      p.payment_mode,
+      p.amount ? `₹${p.amount}` : '',
+      p.metal_type && p.metal_type !== 'INR' ? p.metal_name || p.metal_type : '',
+    ].filter(Boolean);
+    savedEntrySummaries.push({ key: `pay-${i}`, name: 'PAYMENT', detail: bits.join(' · ') });
+  });
+  materialEntries.forEach((m, i) => {
+    const bits = [`Gwt: ${m.gross_weight || '0.000'}`];
+    if (m.fine_weight) bits.push(`Fine: ${m.fine_weight}`);
+    if (m.amount) bits.push(`Amt: ₹${m.amount}`);
+    savedEntrySummaries.push({
+      key: `mat-${i}`,
+      name: m.mode === 'RECEIPT' ? 'METAL RECEIPT' : 'METAL PAID',
+      detail: bits.join(' · '),
+    });
+  });
+  const ADJ_SUMMARY_LABELS: Record<string, string> = {
+    ADJUST: 'ADJUST',
+    GOLD_BHAV: 'GOLD BHAV',
+    SILVER_BHAV: 'SILVER BHAV',
+    TRANSFER: 'TRANSFER',
+    BALANCE_ADJUST: 'BAL. ADJUST',
+    COMMISSION: 'COMMISSION',
+  };
+  adjustments
+    .filter((a) => a.adj_category !== 'ADD' && a.adj_category !== 'LESS' && a.adj_category !== 'ROUND_OFF')
+    .forEach((a, i) => {
+      const bits: string[] = [];
+      if (a.weight) bits.push(`Wt: ${a.weight}`);
+      if (a.gold_weight) bits.push(`G: ${a.gold_weight}`);
+      if (a.silver_weight) bits.push(`S: ${a.silver_weight}`);
+      if (a.rate) bits.push(`Rate: ${a.rate}`);
+      if (a.amount) bits.push(`Amt: ₹${a.amount}`);
+      savedEntrySummaries.push({
+        key: `adj-${i}`,
+        name: ADJ_SUMMARY_LABELS[a.adj_category] || a.adj_category,
+        detail: bits.join(' · '),
+      });
+    });
+
+  useEffect(() => {
+    const storedNet = loadedNetAmountRef.current;
+    if (storedNet !== null) {
+      loadedNetAmountRef.current = null;
+      // Older saves persisted (Bill Total + other adjustments) as net_amount; treat that
+      // stored value as derived, not as a manual Bill+Tax override.
+      const legacyStoredNet = billTotalAfterDiscount + otherAdjustmentsAmt;
+      if (Math.abs(storedNet - billTotalAfterDiscount) >= 0.005 && Math.abs(storedNet - legacyStoredNet) >= 0.005) {
+        setBillTaxAmt(storedNet.toFixed(2));
+        setBillTaxTouched(true);
+        return;
+      }
+    }
+    if (!billTaxTouched) setBillTaxAmt(billTotalAfterDiscount.toFixed(2));
+  }, [billTotalAfterDiscount, otherAdjustmentsAmt, billTaxTouched]);
+
+  const balIndicator = (val: number) => (Math.abs(val) < 0.005 ? 'Nil' : val < 0 ? 'Credit' : 'Debit');
 
   const syncAccountingFromItemsAndPayments = (nextItemsTotal: number, nextPayments: PaymentEntryRow[], nextReceipts: PaymentEntryRow[] = receiptEntries) => {
     if (nextItemsTotal <= 0) return;
@@ -796,35 +1075,79 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     });
   };
 
-  const validate = (): boolean => {
+  const validate = (overrideRows?: VoucherRow[]): boolean => {
+    const targetRows = overrideRows || rows;
+    const targetDr = targetRows.reduce((sum, r) => sum + (parseFloat(r.debit_amount) || 0), 0);
+    const targetCr = targetRows.reduce((sum, r) => sum + (parseFloat(r.credit_amount) || 0), 0);
+    const targetDiff = Math.abs(targetDr - targetCr);
+    const targetBalanced = targetDiff < 0.01 && targetDr > 0;
+
     const errs: Record<string, string> = {};
     if (!date) errs.date = 'This field is required.';
     if (!series.trim()) errs.series = 'This field is required.';
     if (!voucherNo || voucherNo <= 0) errs.voucherNo = 'Bill No. must be greater than zero.';
 
-    const populated = rows.filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0));
-    if (populated.length < 2) errs.rows = 'At least 1 Debit row and 1 Credit row with valid accounts and amounts are required.';
-    else if (totalDr <= 0 || totalCr <= 0) errs.rows = 'Total Debit and Total Credit must be greater than zero.';
-    else if (!isBalanced) errs.rows = `Debit (₹${totalDr.toFixed(2)}) must equal Credit (₹${totalCr.toFixed(2)}). Difference: ₹${difference.toFixed(2)}`;
+    for (let i = 0; i < purchaseItems.length; i++) {
+      const it = purchaseItems[i];
+      const hasValues = (parseFloat(it.gross_weight) || 0) > 0 || (parseFloat(it.total_amount) || 0) > 0;
+      if (hasValues && it.item_id <= 0) {
+        errs.purchaseItems = `Purchase Item Row ${i + 1}: Please select an Item Name.`;
+        break;
+      }
+    }
+
+    const populated = targetRows.filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0));
+    const hasPurchaseItemsOrMaterial =
+      purchaseItems.some((it) => it.item_id > 0) || materialEntries.length > 0;
+
+    if (populated.length > 0) {
+      if (populated.length < 2 && !hasPurchaseItemsOrMaterial) {
+        errs.rows = 'At least 1 Debit row and 1 Credit row with valid accounts and amounts are required.';
+      } else if (populated.length >= 2 && (targetDr <= 0 || targetCr <= 0)) {
+        errs.rows = 'Total Debit and Total Credit must be greater than zero.';
+      } else if (populated.length >= 2 && !targetBalanced) {
+        errs.rows = `Debit (₹${targetDr.toFixed(2)}) must equal Credit (₹${targetCr.toFixed(2)}). Difference: ₹${targetDiff.toFixed(2)}`;
+      }
+    } else if (!hasPurchaseItemsOrMaterial) {
+      errs.rows = 'Please add at least 1 Purchase Item.';
+    }
 
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) {
+      const firstMsg = Object.values(errs)[0];
+      setError(firstMsg);
+      notify.warning(firstMsg);
       focusFirstError();
       return false;
     }
     return true;
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
     if (saving) return;
     setError(null);
     setSuccessMsg(null);
-    if (!validate()) return;
+
+    let effectiveRows = rows;
+    if (totalDr === 0 && totalCr === 0 && effectiveVoucherTotal > 0) {
+      const drIdx = rows.findIndex((r) => r.type === 'Dr' && r.ledger_id > 0);
+      const crIdx = rows.findIndex((r) => r.type === 'Cr' && r.ledger_id > 0);
+      if (drIdx >= 0 && crIdx >= 0) {
+        effectiveRows = rows.map((r, idx) => {
+          if (idx === drIdx) return { ...r, debit_amount: effectiveVoucherTotal.toFixed(2), credit_amount: '' };
+          if (idx === crIdx) return { ...r, credit_amount: effectiveVoucherTotal.toFixed(2), debit_amount: '' };
+          return r;
+        });
+        setRows(effectiveRows);
+      }
+    }
+
+    if (!validate(effectiveRows)) return;
 
     setSaving(true);
     try {
-      const validEntries = rows
+      const validEntries = effectiveRows
         .filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0))
         .map((r) => ({
           ledger_id: r.ledger_id,
@@ -857,6 +1180,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         }));
 
       const trimmedSeries = series.trim().toUpperCase();
+      const supplierLedgerFromGrid = effectiveRows.find((r) => r.type === 'Cr' && r.ledger_id > 0)?.ledger_id || 0;
       const payload: any = {
         voucher_type: 'PURCHASE',
         voucher_date: date,
@@ -865,6 +1189,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         branch_id: branchId,
         is_pdc: isFinalVoucher ? 1 : 0,
         credit_days: creditDays,
+        supplier_ledger_id: supplierLedgerFromGrid || null,
+        party_fine_gold: Number(partyFineGoldEffect.toFixed(3)),
+        party_fine_silver: Number(partyFineSilverEffect.toFixed(3)),
         gross_amount: Number(grossVoucherTotal.toFixed(2)),
         discount_amount: Number(discountAmount.toFixed(2)),
         adjustment_amount: Number(adjustmentsNetAmount.toFixed(2)),
@@ -912,6 +1239,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           narration: p.narration.trim(),
           expiry_date: p.expiry_date || null,
           approval_code: p.approval_code.trim(),
+          bank_name: (p.bank_name || p.ledger_name || '').trim(),
+          bank_chg_customer: parseFloat(p.bank_chg_customer || '0') || 0,
+          bank_chg_customer_type: (p.bank_chg_customer_type || '').trim(),
+          bank_chg: parseFloat(p.bank_chg || '0') || 0,
+          bank_chg_type: (p.bank_chg_type || '').trim(),
+          rate: parseFloat(p.rate || '0') || 0,
+          tunch: parseFloat(p.tunch || '0') || 0,
+          fine_weight: parseFloat(p.fine || '0') || 0,
         })),
         entries: validEntries,
       };
@@ -1099,18 +1434,21 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     }
   };
 
-  const handlePrint = () => {
-    const supplierRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0) || rows.find((r) => r.ledger_id > 0);
+  const handlePrint = async () => {
+    const groupOf = (id: number) => ledgerOptions.find((l) => l.id === id)?.group_name;
+    const supplierRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0 && !isNominalLedgerGroup(groupOf(r.ledger_id)))
+      || rows.find((r) => r.ledger_id > 0 && !isNominalLedgerGroup(groupOf(r.ledger_id)))
+      || rows.find((r) => r.ledger_id > 0);
     const supplierOpt = supplierRow ? ledgerOptions.find((l) => l.id === supplierRow.ledger_id) : undefined;
-    const supplierBal = supplierRow?.ledger_id ? ledgerBalances[supplierRow.ledger_id] : undefined;
     const currentBranch = branches.find((b) => b.id === branchId);
 
     const activeItems = purchaseItems.filter((it) => it.item_id > 0);
     const printItems =
       activeItems.length > 0
         ? activeItems.map((it) => ({
-          description: `${it.item_name}${it.remarks ? ` - ${it.remarks}` : ''}`,
-          stamp: it.type || '—',
+          type: it.type || 'P',
+          description: `${it.item_name}${it.remarks ? `\n${it.remarks}` : ''}`,
+          stamp: '',
           gross_weight: parseFloat(it.gross_weight) || 0,
           less_weight: parseFloat(it.less_weight) || 0,
           net_weight: parseFloat(it.net_weight) || 0,
@@ -1151,10 +1489,29 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
               amount: parseFloat(r.debit_amount) || 0,
             }));
 
-    const prevBal = Number(supplierBal?.balance || 0);
-    const prevType = supplierBal?.balance_type || 'CR';
-    const signedPrev = prevType === 'DR' ? prevBal : -prevBal;
+    const prevBal = Math.abs(prevSignedAmt);
+    const prevType = prevSignedAmt >= 0 ? 'DR' : 'CR';
+    const signedPrev = prevSignedAmt;
     const signedClosing = signedPrev - effectiveVoucherTotal + totalPaid;
+
+    // Old print labels the carried balance with the party's previous ledger reference
+    // (voucher / bill no + date), so fetch the last entry up to the voucher date.
+    let balRef: string | undefined;
+    let balDate: string | undefined;
+    if (supplierRow?.ledger_id) {
+      try {
+        const book = await fetchLedgerBook(supplierRow.ledger_id, undefined, date || undefined);
+        const prior = priorLedgerEntry(book?.entries, currentId);
+        if (prior) {
+          balRef = prior.voucher_no
+            ? String(prior.voucher_no)
+            : (!prior.is_opening ? (prior.reference_no || undefined) : undefined);
+          balDate = prior.posting_date || undefined;
+        }
+      } catch {
+        // Fall back to the voucher date when the ledger book cannot be loaded.
+      }
+    }
 
     printPurchaseVoucherPdf({
       company_name: 'RUDRA SILVER ORNAMENTS',
@@ -1165,6 +1522,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       voucher_no: voucherNo || 'NEW',
       series: series || 'PURCHASE M',
       voucher_date: date,
+      bal_date: balDate,
+      bal_ref: balRef,
       narration: commonNarration || materialNarration,
       items: printItems,
       ledger_balance: {
@@ -1173,8 +1532,10 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         current_amount: effectiveVoucherTotal,
         closing_balance: Math.abs(signedClosing),
         closing_type: signedClosing >= 0 ? 'DR' : 'CR',
-        fine_gold: (supplierBal?.fine_gold || 0) + materialNetGold,
-        fine_silver: (supplierBal?.fine_silver || 0) + materialNetSilver,
+        net_amount_signed: netBalAmt,
+        fine_gold: netBalGold,
+        fine_silver: netBalSilver,
+        prev_silver: prevSilverBal,
       },
     });
   };
@@ -1200,7 +1561,6 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             </button>
             <div>
               <h1 className="text-xl font-bold text-indigo-600 dark:text-indigo-400">Purchase Voucher</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Purchase items, material receipt/paid, payment splits &amp; ledger posting</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1214,7 +1574,16 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           </div>
         </div>
 
-        <form onSubmit={handleSave} noValidate className="space-y-4">
+        <form
+          onSubmit={handleSave}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName?.toLowerCase() !== 'textarea') {
+              e.preventDefault();
+            }
+          }}
+          noValidate
+          className="space-y-4"
+        >
           {error && (
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" /><span>{error}</span>
@@ -1267,7 +1636,6 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 {fieldErrors.series && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.series}</p>}
               </div>
 
-
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Bill No.</label>
                 <input type="number" min={1} value={voucherNo || ''}
@@ -1286,6 +1654,44 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
             </div>
 
+            {/* Header row 2: Account / New A/c / Cash A/c / Final Voucher / Prev-Next / Narration */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-start">
+              <div className="lg:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Account</label>
+                <div className="flex gap-1.5">
+                  <SearchablePartySelect
+                    value={rows.find((r) => r.type === 'Cr')?.ledger_id || 0}
+                    options={ledgerOptions.filter((l) => !isNominalLedgerGroup(l.group_name))}
+                    onChange={(id) => { const crIdx = rows.findIndex((r) => r.type === 'Cr'); if (crIdx >= 0) handlePartyChange(crIdx, id); }}
+                  />
+
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Cash A/c</label>
+                <select value={finalAccountId} onChange={(e) => setFinalAccountId(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs">
+                  <option value={0}>-- Select Cash / Bank --</option>
+                  {ledgerOptions.filter((l) => /cash|bank/i.test(l.group_name)).map((l) => <option key={l.id} value={l.id}>{l.ledger_name}</option>)}
+                </select>
+              </div>
+
+
+              <div className="flex items-end">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5">
+                  <input type="checkbox" checked={isFinalVoucher} onChange={(e) => setIsFinalVoucher(e.target.checked)} className="text-indigo-600 rounded focus:ring-indigo-500" />
+                  Final Voucher
+                </label>
+              </div>
+
+              <div className="lg:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Narration</label>
+                <input type="text" value={commonNarration} onChange={(e) => setCommonNarration(e.target.value)} placeholder="Purchase narration..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              </div>
+            </div>
+
             {(() => {
               const supRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0);
               const supOpt = supRow ? ledgerOptions.find((l) => l.id === supRow.ledger_id) : undefined;
@@ -1293,6 +1699,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
               return (
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/5 text-[11px] text-slate-500 dark:text-slate-400">
                   <span><strong className="text-slate-700 dark:text-slate-200">Supplier:</strong> {supOpt.ledger_name}</span>
+                  <span><strong className="text-slate-700 dark:text-slate-200">Group:</strong> {supOpt.group_name}</span>
                   {(voucherMeta.account_city || supOpt.city) && <span><strong className="text-slate-700 dark:text-slate-200">City:</strong> {voucherMeta.account_city || supOpt.city}</span>}
                   {(voucherMeta.account_mobile || supOpt.mobile) && <span><strong className="text-slate-700 dark:text-slate-200">Phone:</strong> {voucherMeta.account_mobile || supOpt.mobile}</span>}
                 </div>
@@ -1305,7 +1712,6 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-white/5 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#12161f]">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">Purchase Item Entry</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Itemized metal, weight, tunch, wastage, labour &amp; total calculation</p>
               </div>
               <div className="flex items-center gap-2.5">
                 {itemAmountTotal > 0 && (
@@ -1421,10 +1827,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                       <td className="px-1.5 py-2">
                         <select value={it.labour_on} onChange={(e) => handlePurchaseItemField(idx, 'labour_on', e.target.value)}
                           className="w-full h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
-                          <option value="PER_GRAM_NET">Net Wt</option>
-                          <option value="PER_GRAM_GROSS">Gr Wt</option>
-                          <option value="PER_PIECE">Per Pc</option>
-                          <option value="PERCENTAGE">%</option>
+                          <option value="PER_GRAM_NET">Wt</option>
+                          <option value="PER_GRAM_GROSS">GM</option>
                         </select>
                       </td>
                       <td className="px-1.5 py-2">
@@ -1448,80 +1852,160 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-slate-50/90 dark:bg-white/[0.04] border-t-2 border-slate-200 dark:border-white/10 font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  <tr>
-                    <td colSpan={3} className="px-3 py-2.5 text-right font-sans font-bold tracking-wide text-slate-600 dark:text-slate-300">ITEM TOTALS</td>
-                    <td className="px-2 py-2.5 text-right">{itemPiecesTotal}</td>
-                    <td className="px-2 py-2.5 text-right">{itemGrossTotal.toFixed(3)}</td>
-                    <td></td>
-                    <td className="px-2 py-2.5 text-right">{itemNetTotal.toFixed(3)}</td>
-                    <td colSpan={9}></td>
-                    <td className="px-2 py-2.5 text-right">{itemFineTotal.toFixed(3)}</td>
-                    <td className="px-2 py-2.5 text-right font-bold text-blue-700 dark:text-blue-300">₹{itemAmountTotal.toFixed(2)}</td>
-                    <td></td>
-                  </tr>
-                </tfoot>
+
               </table>
             </div>
           </div>
 
 
-          {/* 3. Voucher Balance, Live Account Balance & Narration */}
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-            <div className="lg:col-span-2 bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Purchase Summary &amp; Totals</div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px]">
-                <div className="flex justify-between"><span className="text-slate-500">Fine:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemFineTotal.toFixed(3)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">T-G.W.-G:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemGoldGross.toFixed(3)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">T-G.W.-S:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemSilverGross.toFixed(3)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">T-Dia.Wt.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemDiaTotal.toFixed(3)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">T-Stn.Wt.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemStnTotal.toFixed(3)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">No. (Pc):</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemPiecesTotal}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">T-Lbr.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemLabourTotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">T-M/Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemMetalValueTotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Rows:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{purchaseItems.filter((it) => it.item_id > 0).length}</span></div>
-              </div>
-              <div className="border-t border-slate-100 dark:border-white/5 mt-2.5 pt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-xs">
-                <div className="flex justify-between"><span className="text-slate-500">Total Purchase:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{grossVoucherTotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Previous Bal.:</span><span className="font-mono font-bold text-slate-700 dark:text-slate-200">₹{Number(activeBalance?.balance ?? 0).toFixed(2)} {activeBalance?.balance_type || 'CR'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Bill Total:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{effectiveVoucherTotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Discount:</span><span className="font-mono font-bold text-rose-600 dark:text-rose-400">₹{discountAmount.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Adjustments:</span><span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">₹{adjustmentsNetAmount.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Paid:</span><span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">₹{(totalPaid + finalCashPaid).toFixed(2)}</span></div>
-                <div className="flex justify-between sm:col-span-2"><span className="font-semibold text-slate-600 dark:text-slate-300">Net Balance:</span><span className="font-mono font-bold text-amber-600 dark:text-amber-400">₹{outstandingBalance.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Bill+Tax Amt:</span><span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">₹{effectiveVoucherTotal.toFixed(2)}</span></div>
-              </div>
-              {(materialNetGold !== 0 || materialNetSilver !== 0) && (
-                <div className="text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 dark:border-white/5 mt-1.5">
-                  Metal Net: Gold {materialNetGold.toFixed(3)}g • Silver {materialNetSilver.toFixed(3)}g
+          {/* 3. Purchase Summary, Total Purchase / Return / ADD-LESS-ROUND OFF / Net Balance & Live Account Balance */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left: Item Summary + Current Account Balance */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">Purchase Summary &amp; Totals</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px]">
+                  <div className="flex justify-between"><span className="text-slate-500">Fine:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{Math.round(itemFineTotal)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Dia.Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">0.00</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Labour:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemLabourAmtTotal.toFixed(2)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-G.W.-G:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemGoldGross.toFixed(3)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-G.W.-S:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemSilverGross.toFixed(3)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-Dia.Wt.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemDiaTotal.toFixed(3)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">No. (Pc):</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemPiecesTotal}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-Lbr.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemLabourAmtTotal.toFixed(2)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-M/Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">₹{itemMetalAmtTotal.toFixed(2)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-Stn.Wt.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{itemStnTotal.toFixed(3)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-D/Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">0.00</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Design:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">—</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Clarity:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">—</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Colour:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">—</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">T-D/Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">0.00</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Design:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">—</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Clarity:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">—</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Colour:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">—</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Rows:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{activePurchaseRows.length}</span></div>
                 </div>
-              )}
+              </div>
+
+
             </div>
 
-            <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Current Account Balance</div>
-              {activeLedgerId > 0 ? (
-                balanceLoading[activeLedgerId] ? (
-                  <div className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading balance...</div>
-                ) : (
-                  <div className="space-y-1">
-                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{activeLedger?.ledger_name || 'Selected Account'}</div>
-                    <div className="text-base font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                      ₹{Number(activeBalance?.balance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
-                      <span className="text-xs font-bold">{activeBalance?.balance_type || 'DR'}</span>
-                    </div>
-                  </div>
-                )
-              ) : (
-                <div className="text-xs text-slate-400">Select a row account to view its live ledger balance</div>
-              )}
-            </div>
+            {/* Right: Total Pur, Return, Bal [date], ADD/LESS/ROUND OFF Grid, Bill Total, Adjustments, Net Balance */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400">
+                    <th className="py-1.5 px-2 text-left font-semibold">Particulars</th>
+                    <th className="py-1.5 px-2 text-right font-semibold w-28">Gold (g)</th>
+                    <th className="py-1.5 px-2 text-right font-semibold w-28">Silver (g)</th>
+                    <th className="py-1.5 px-2 text-right font-semibold w-32">Amount (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/5 font-mono">
+                  <tr className="bg-amber-50/40 dark:bg-amber-500/[0.04]">
+                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-700 dark:text-slate-200">Total Pur</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemGoldFine.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemSilverFine.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-slate-900 dark:text-slate-100">{grossVoucherTotal.toFixed(2)}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-600 dark:text-slate-300">Return</td>
+                    <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">{returnSummary.gold.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">{returnSummary.silver.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">{returnSummary.amount.toFixed(2)}</td>
+                  </tr>
+                  <tr className="bg-slate-50/70 dark:bg-white/[0.02]">
+                    <td className="py-1.5 px-2 font-sans font-semibold text-amber-700 dark:text-amber-400">
+                      Bal. [{partyPrevEntry.ref ? `${partyPrevEntry.ref}-` : ''}{shortDate(partyPrevEntry.date) || (date ? date.split('-').reverse().join('/') : '—')}]
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevGoldBal.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevSilverBal.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{prevSignedAmt.toFixed(2)} <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevSignedAmt)})</span></td>
+                  </tr>
+                  {/* ADD / LESS / ROUND OFF Grid */}
+                  {(['ADD', 'LESS', 'ROUND_OFF'] as const).map((cat) => {
+                    const row = getGridAdj(cat);
+                    const label = cat === 'ROUND_OFF' ? 'ROUND OFF' : cat;
+                    return (
+                      <tr key={cat}>
+                        <td className="py-1 px-2 font-sans font-bold text-slate-700 dark:text-slate-200">{label}</td>
+                        <td className="py-1 px-1">
+                          <input
+                            type="text"
+                            value={row?.gold_weight || ''}
+                            onChange={(e) => updateGridAdj(cat, 'gold_weight', e.target.value)}
+                            placeholder="0.000"
+                            className="w-full px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        </td>
+                        <td className="py-1 px-1">
+                          <input
+                            type="text"
+                            value={row?.silver_weight || ''}
+                            onChange={(e) => updateGridAdj(cat, 'silver_weight', e.target.value)}
+                            placeholder="0.000"
+                            className="w-full px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        </td>
+                        <td className="py-1 px-1">
+                          <input
+                            type="text"
+                            value={row?.amount || ''}
+                            onChange={(e) => updateGridAdj(cat, 'amount', e.target.value)}
+                            placeholder="0.00"
+                            className="w-full px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {/* Saved popup entries (Receipt / Payment / Metal / Adjust / Bhav / Transfer / Balance Adjust / Commission) */}
+                  {savedEntrySummaries.map((s) => (
+                    <tr key={s.key} className="bg-slate-50/40 dark:bg-white/[0.02]">
+                      <td colSpan={4} className="py-1 px-2 font-sans text-[11px] text-slate-700 dark:text-slate-200">
+                        <span className="font-bold uppercase tracking-wide text-slate-800 dark:text-slate-100">{s.name}</span>
+                        {s.detail && <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">{s.detail}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-slate-50/70 dark:bg-white/[0.02]">
+                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-700 dark:text-slate-200">Bill Total</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{billGoldTotal > 0 ? (-billGoldTotal).toFixed(3) : billGoldTotal.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{billSilverTotal > 0 ? (-billSilverTotal).toFixed(3) : billSilverTotal.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{effectiveVoucherTotal > 0 ? (-effectiveVoucherTotal).toFixed(2) : effectiveVoucherTotal.toFixed(2)}</td>
+                  </tr>
 
-            <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Narration / Remarks</label>
-              <textarea rows={4} value={commonNarration} onChange={(e) => setCommonNarration(e.target.value)}
-                placeholder="Enter common purchase voucher narration..."
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none" />
+                  <tr>
+                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-600 dark:text-slate-300">Adjustments</td>
+                    <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">{fineAdjustGold !== 0 ? fineAdjustGold.toFixed(3) : ''}</td>
+                    <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">{fineAdjustSilver !== 0 ? fineAdjustSilver.toFixed(3) : ''}</td>
+                    <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">{(totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt) !== 0 ? (totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt).toFixed(2) : ''}</td>
+                  </tr>
+                  <tr className="bg-indigo-50/50 dark:bg-indigo-500/10 border-t-2 border-slate-200 dark:border-white/10">
+                    <td className="py-2 px-2 font-sans font-bold text-slate-900 dark:text-white">Net Balance</td>
+                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalGold.toFixed(3)}</td>
+                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalSilver.toFixed(3)}</td>
+                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalAmt.toFixed(2)} <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalAmt)})</span></td>
+                  </tr>
+
+                </tbody>
+              </table>
+              <div className="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-200">Bill+Tax Amt</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={billTaxAmt}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v !== '' && !/^\d*\.?\d{0,2}$/.test(v)) return;
+                    setBillTaxAmt(v);
+                    setBillTaxTouched(true);
+                  }}
+                  placeholder={billTotalAfterDiscount.toFixed(2)}
+                  className="w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
             </div>
           </div>
 
@@ -1540,11 +2024,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 {paymentEntries.length > 0 && <span className="px-1.5 rounded-full bg-sky-600 text-white text-[10px]">{paymentEntries.length}</span>}
               </button>
 
-              <button type="button" onClick={() => setTransferModalCat('ADJUST')}
+              <button type="button" onClick={() => setFinalAmountModalOpen(true)}
                 className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
                 3-Adjust
-                {adjustments.filter((a) => a.adj_category === 'ADJUST').length > 0 && (
-                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'ADJUST').length}</span>
+                {(discountAmount > 0 || finalCashPaid > 0) && (
+                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">1</span>
                 )}
               </button>
 
@@ -1584,25 +2068,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
                 8-Transfer
                 {adjustments.filter((a) => a.adj_category === 'TRANSFER').length > 0 && (
-                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'TRANSFER').length}</span>
+                  <span className="px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'TRANSFER').length}</span>
                 )}
               </button>
 
-              <button type="button" onClick={() => setTransferModalCat('BALANCE_ADJUST')}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
-                9-Balance Adjust
-                {adjustments.filter((a) => a.adj_category === 'BALANCE_ADJUST').length > 0 && (
-                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'BALANCE_ADJUST').length}</span>
-                )}
-              </button>
 
-              <button type="button" onClick={() => setCommissionModalOpen(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-400 text-xs font-semibold hover:bg-purple-100 cursor-pointer">
-                10-Commission
-                {adjustments.filter((a) => a.adj_category === 'COMMISSION').length > 0 && (
-                  <span className="ml-1 px-1.5 rounded-full bg-purple-600 text-white text-[10px]">{adjustments.filter((a) => a.adj_category === 'COMMISSION').length}</span>
-                )}
-              </button>
 
 
             </div>
@@ -1623,6 +2093,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   <Download className="w-3.5 h-3.5" /> Export
                 </button>
 
+                <button type="button" onClick={() => importInputRef.current?.click()}
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" /> Import
+                </button>
+
                 <input ref={importInputRef} type="file" accept=".csv" onChange={handleImportItems} className="hidden" />
               </div>
 
@@ -1632,13 +2107,6 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   <FilePlus2 className="w-3.5 h-3.5" /> New
                 </button>
 
-                {isEdit && voucherStatus !== 'CANCELLED' && (
-                  <button type="button" onClick={handleCancelInvoice} disabled={saving}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-semibold hover:bg-amber-100 cursor-pointer">
-                    <Ban className="w-3.5 h-3.5" /> Cancel Invoice
-                  </button>
-                )}
-
                 {isEdit && (
                   <button type="button" onClick={handleDelete} disabled={saving}
                     className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-100 cursor-pointer">
@@ -1646,12 +2114,12 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   </button>
                 )}
 
-                <button type="button" onClick={handlePrint} disabled={effectiveVoucherTotal <= 0}
+                <button type="button" onClick={handlePrint} disabled={effectiveVoucherTotal <= 0 && itemFineTotal <= 0 && activePurchaseRows.length === 0}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 cursor-pointer">
                   <Printer className="w-3.5 h-3.5" /> Print
                 </button>
 
-                <button type="submit" disabled={saving || voucherStatus === 'CANCELLED'}
+                <button type="button" onClick={(e) => void handleSave(e)} disabled={saving || voucherStatus === 'CANCELLED'}
                   className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-500/20 disabled:opacity-50 cursor-pointer">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   {isEdit ? 'Update' : 'Save'}
@@ -1723,12 +2191,13 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           category={transferModalCat || 'ADJUST'}
           title={
             transferModalCat === 'TRANSFER'
-              ? '8-Transfer'
+              ? 'TRANSFER'
               : transferModalCat === 'BALANCE_ADJUST'
                 ? '9-Balance Adjust'
                 : '3-Adjust'
           }
           ledgerOptions={ledgerOptions}
+          accountBalances={ledgerBalances}
           initial={adjustments.find((a) => a.adj_category === (transferModalCat || 'ADJUST')) || null}
           onSave={(item) => {
             setAdjustments((prev) => [...prev.filter((x) => x.adj_category !== item.adj_category), item]);

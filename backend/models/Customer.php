@@ -144,6 +144,69 @@ class Customer {
     }
 
     /**
+     * Normalize a phone number for duplicate comparison.
+     * Strips all non-digits and a leading country code (91) for 12-digit numbers.
+     */
+    private static function normalizePhoneForCompare(string $value): string {
+        $digits = preg_replace('/\D+/', '', $value);
+        if (strlen($digits) === 12 && substr($digits, 0, 2) === '91') {
+            $digits = substr($digits, 2);
+        }
+        return $digits;
+    }
+
+    /**
+     * Normalize an email for duplicate comparison (trim + lowercase).
+     */
+    private static function normalizeEmailForCompare(string $value): string {
+        return strtolower(trim($value));
+    }
+
+    /**
+     * Check Mobile / Phone / Email for duplicates against other customers.
+     * Empty values are ignored (optional fields). The current customer's own
+     * record is excluded when $excludeId is provided (edit scenario).
+     *
+     * @return array<string,string> map of field => error message
+     */
+    public static function findDuplicates(array $data, ?int $excludeId = null): array {
+        $errors = [];
+
+        $mobile = self::normalizePhoneForCompare((string)($data['Mobile'] ?? ''));
+        $phone  = self::normalizePhoneForCompare((string)($data['Phone'] ?? ''));
+        $email  = self::normalizeEmailForCompare((string)($data['Email'] ?? ''));
+
+        if ($mobile === '' && $phone === '' && $email === '') {
+            return $errors;
+        }
+
+        $db = Database::getConnection();
+        $sql = "SELECT CustomerID, Mobile, Phone, Email FROM customer";
+        $params = [];
+        if ($excludeId !== null && $excludeId > 0) {
+            $sql .= " WHERE CustomerID <> :exid";
+            $params['exid'] = $excludeId;
+        }
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($rows as $row) {
+            if ($mobile !== '' && self::normalizePhoneForCompare((string)($row['Mobile'] ?? '')) === $mobile) {
+                $errors['Mobile'] = 'Mobile Number already exists.';
+            }
+            if ($phone !== '' && self::normalizePhoneForCompare((string)($row['Phone'] ?? '')) === $phone) {
+                $errors['Phone'] = 'Landline / Phone already exists.';
+            }
+            if ($email !== '' && self::normalizeEmailForCompare((string)($row['Email'] ?? '')) === $email) {
+                $errors['Email'] = 'Email Address already exists.';
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
      * Paginate customers with search, city/location filter, and sorting
      */
     public static function paginate(array $filters = [], int $page = 1, int $limit = 10): array {
@@ -263,6 +326,7 @@ class Customer {
     public static function create(array $input): array {
         $normalized = self::normalizeData($input);
         $errors = self::validate($normalized, false);
+        $errors = array_merge($errors, self::findDuplicates($normalized));
         if (!empty($errors)) {
             throw new Exception(json_encode($errors));
         }
@@ -368,6 +432,7 @@ class Customer {
         $merged = array_merge($existing, $input);
         $normalized = self::normalizeData($merged);
         $errors = self::validate($normalized, true, $id);
+        $errors = array_merge($errors, self::findDuplicates($normalized, $id));
         if (!empty($errors)) {
             throw new Exception(json_encode($errors));
         }

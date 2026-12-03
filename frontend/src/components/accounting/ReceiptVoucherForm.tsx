@@ -109,11 +109,10 @@ const SearchablePartySelect: React.FC<{
           setOpen((prev) => !prev);
           setQuery('');
         }}
-        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${
-          hasError
+        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${hasError
             ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/20'
             : 'border-slate-200 dark:border-white/10 hover:border-amber-400'
-        }`}
+          }`}
       >
         <span className="truncate font-medium">
           {selected ? selected.ledger_name : '-- Select Party / Account --'}
@@ -152,9 +151,8 @@ const SearchablePartySelect: React.FC<{
                     setOpen(false);
                     setQuery('');
                   }}
-                  className={`w-full px-3 py-2 text-left text-xs hover:bg-amber-50 dark:hover:bg-amber-500/10 transition flex items-center justify-between gap-2 ${
-                    opt.id === value ? 'bg-amber-50/70 dark:bg-amber-500/15 font-semibold' : ''
-                  }`}
+                  className={`w-full px-3 py-2 text-left text-xs hover:bg-amber-50 dark:hover:bg-amber-500/10 transition flex items-center justify-between gap-2 ${opt.id === value ? 'bg-amber-50/70 dark:bg-amber-500/15 font-semibold' : ''
+                    }`}
                 >
                   <div className="min-w-0">
                     <div className="text-slate-800 dark:text-slate-100 truncate">{opt.ledger_name}</div>
@@ -562,6 +560,8 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
     const fetchedId = await fetchAdjacentVoucherId('RECEIPT', currentId || 0, direction);
     if (fetchedId) {
       await loadVoucherById(fetchedId);
+    } else if (direction === 'next' && currentId) {
+      await resetToNew(series);
     }
   };
 
@@ -634,13 +634,12 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
               {series}/{voucherNo}
             </span>
             <span
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold ${
-                voucherStatus === 'NEW'
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold ${voucherStatus === 'NEW'
                   ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
                   : voucherStatus === 'CANCELLED'
-                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
-                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-              }`}
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                }`}
             >
               {voucherStatus}
             </span>
@@ -681,9 +680,8 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                       return n;
                     });
                   }}
-                  className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${
-                    fieldErrors.date ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
-                  }`}
+                  className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${fieldErrors.date ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
+                    }`}
                 />
                 {fieldErrors.date && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.date}</p>}
               </div>
@@ -708,13 +706,12 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                   }}
                   onBlur={() => {
                     if (!isEdit && series.trim()) {
-                      fetchNextVoucherNo('RECEIPT', series.trim()).then(setVoucherNo).catch(() => {});
+                      fetchNextVoucherNo('RECEIPT', series.trim()).then(setVoucherNo).catch(() => { });
                     }
                   }}
                   placeholder="REC"
-                  className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${
-                    fieldErrors.series ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
-                  }`}
+                  className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${fieldErrors.series ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
+                    }`}
                 />
                 {fieldErrors.series && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.series}</p>}
               </div>
@@ -819,11 +816,10 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                           <select
                             value={row.type}
                             onChange={(e) => handleRowTypeChange(i, e.target.value as 'Dr' | 'Cr')}
-                            className={`w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-xs font-bold ${
-                              row.type === 'Dr'
+                            className={`w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-xs font-bold ${row.type === 'Dr'
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : 'text-rose-600 dark:text-rose-400'
-                            }`}
+                              }`}
                           >
                             <option value="Dr">Dr</option>
                             <option value="Cr">Cr</option>
@@ -856,11 +852,10 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                           ) : bal ? (
                             <div className="leading-tight">
                               <span
-                                className={`font-semibold ${
-                                  bal.balance_type === 'DR'
+                                className={`font-semibold ${bal.balance_type === 'DR'
                                     ? 'text-emerald-600 dark:text-emerald-400'
                                     : 'text-rose-600 dark:text-rose-400'
-                                }`}
+                                  }`}
                               >
                                 ₹{Number(bal.balance).toFixed(2)} {bal.balance_type === 'DR' ? 'Dr' : 'Cr'}
                               </span>
@@ -966,8 +961,8 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                     {closingPreview
                       ? `₹${closingPreview.amount.toFixed(2)} ${closingPreview.type}`
                       : isBalanced
-                      ? '✓ Balanced'
-                      : `Diff ₹${diff.toFixed(2)}`}
+                        ? '✓ Balanced'
+                        : `Diff ₹${diff.toFixed(2)}`}
                   </div>
                 </div>
               </div>
@@ -1001,7 +996,7 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
               <button
                 type="button"
                 onClick={() => handleNavigate('next')}
-                disabled={saving || !nextId}
+                disabled={saving || (!nextId && !currentId)}
                 className="flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12161f] text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer disabled:opacity-40"
               >
                 <span>Next</span>

@@ -67,6 +67,7 @@ import { ScaleConnectionPage } from './components/ScaleConnectionPage';
 import { PrinterSettingsPage } from './components/PrinterSettingsPage';
 import { UserManagementPage } from './components/UserManagementPage';
 import { SettingsPage } from './components/SettingsPage';
+import { WhatsAppGatewayPage } from './components/WhatsAppGatewayPage';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useWeighingScale } from './hooks/useWeighingScale';
 import { fetchTodayRates, fetchDailySummary } from './services/api';
@@ -164,6 +165,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     '/reminders': 'reminders',
     '/scale-connection': 'scale-connection',
     '/settings': 'settings',
+    '/whatsapp-gateway': 'whatsapp-gateway',
   };
 
   useEffect(() => {
@@ -366,6 +368,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     'printer-settings': 'Printer Settings',
     'user-management': 'User Management',
     settings: 'Settings',
+    'whatsapp-gateway': 'WhatsApp Gateway',
   };
 
   useEffect(() => {
@@ -1267,6 +1270,17 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
         return (
           <UserManagementPage
             currentUser={currentUser}
+            onBackToDashboard={() => {
+              setActiveSidebarTab('dashboard');
+              setActiveTopTab('dashboard');
+              navigate('/');
+            }}
+          />
+        );
+
+      case 'whatsapp-gateway':
+        return (
+          <WhatsAppGatewayPage
             onBackToDashboard={() => {
               setActiveSidebarTab('dashboard');
               setActiveTopTab('dashboard');

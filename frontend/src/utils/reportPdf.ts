@@ -735,10 +735,16 @@ export function downloadInvoicePdf(inv: any): void {
   doc.save(`Invoice_${inv.voucher_no || inv.id}.pdf`);
 }
 
+export function buildInvoicePdfBase64(inv: any): string {
+  const doc = buildInvoicePdf(inv);
+  return doc.output('datauristring').split(',')[1] || '';
+}
+
 // -------------------------------------------------------------
 // Purchase Voucher Print (Old Software A4 Portrait Layout)
 // -------------------------------------------------------------
 export interface PurchaseVoucherPrintItem {
+  type?: string;
   description: string;
   stamp?: string;
   gross_weight: number;
@@ -761,6 +767,8 @@ export interface PurchaseVoucherPdfData {
   voucher_no: string | number;
   series?: string;
   voucher_date: string;
+  bal_date?: string;
+  bal_ref?: string;
   narration?: string | null;
   items: PurchaseVoucherPrintItem[];
   ledger_balance?: {
@@ -769,8 +777,10 @@ export interface PurchaseVoucherPdfData {
     current_amount?: number;
     closing_balance?: number;
     closing_type?: string;
+    net_amount_signed?: number;
     fine_gold?: number;
     fine_silver?: number;
+    prev_silver?: number;
   };
 }
 
@@ -778,185 +788,216 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 28;
+  const margin = 24;
   const contentWidth = pageWidth - margin * 2;
-
-  // Header: Company Name & Phone Numbers
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text(v.company_name || 'RUDRA SILVER ORNAMENTS', pageWidth / 2, 38, { align: 'center' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  const phoneText = v.company_phone ? `Ph. : ${v.company_phone}` : 'Ph. : 9876543210';
-  doc.text(phoneText, pageWidth / 2, 52, { align: 'center' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.text('PURCHASE VOUCHER', pageWidth / 2, 68, { align: 'center' });
-
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.8);
-  doc.line(margin, 76, pageWidth - margin, 76);
-
-  // Supplier Details (left) & Voucher No / Date (right)
-  let y = 92;
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'bold');
-  doc.text(`M/s. : ${v.supplier_name || '—'}`, margin, y);
-  const vnoText = `${v.series ? v.series + '/' : ''}${v.voucher_no}`;
-  doc.text(`Voucher No. : ${vnoText}`, pageWidth - margin, y, { align: 'right' });
-
-  y += 14;
-  doc.setFont('helvetica', 'normal');
-  const cityLine = v.supplier_city ? `City : ${v.supplier_city}` : '';
-  const phLine = v.supplier_phone ? `Ph. : ${v.supplier_phone}` : '';
-  const supplierSub = [cityLine, phLine].filter(Boolean).join('   |   ');
-  if (supplierSub) {
-    doc.text(supplierSub, margin, y);
-  }
-  doc.setFont('helvetica', 'bold');
-  doc.text(`Date : ${formatJournalDate(v.voucher_date)}`, pageWidth - margin, y, { align: 'right' });
-
-  const items = Array.isArray(v.items) ? v.items : [];
-  const totGross = items.reduce((s, r) => s + Number(r.gross_weight || 0), 0);
-  const totLess = items.reduce((s, r) => s + Number(r.less_weight || 0), 0);
-  const totNet = items.reduce((s, r) => s + Number(r.net_weight || 0), 0);
-  const totPcs = items.reduce((s, r) => s + Number(r.pieces || 0), 0);
-  const totLabour = items.reduce((s, r) => s + Number(r.labour || 0), 0);
-  const totSilver = items.reduce((s, r) => s + Number(r.silver || 0), 0);
-  const totAmount = items.reduce((s, r) => s + Number(r.amount || 0), 0);
 
   const fmt3 = (n: number) => Number(n || 0).toFixed(3);
   const fmt2 = (n: number) => Number(n || 0).toFixed(2);
+  const fmtNz3 = (n: number) => (Math.abs(n) > 0.0005 ? Number(n).toFixed(3) : '');
+  const fmtNz2 = (n: number) => (Math.abs(n) > 0.005 ? Number(n).toFixed(2) : '');
+  const fmtNzInt = (n: number) => (n > 0 ? String(n) : '');
+  // Old print shows whole amounts without paise (2208), but keeps paise when present.
+  const fmtAmt = (n: number) => {
+    const x = Number(n || 0);
+    return Math.abs(x - Math.round(x)) < 0.005 ? x.toFixed(0) : x.toFixed(2);
+  };
+  const fmtDateSlash = (value?: string) => {
+    if (!value) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : value;
+  };
+  const fmtDateSlashShort = (value?: string) => {
+    if (!value) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : value;
+  };
 
-  const bodyRows = items.map((r) => [
-    r.description || '—',
-    r.stamp || '—',
-    fmt3(r.gross_weight),
-    fmt3(r.less_weight),
-    fmt3(r.net_weight),
-    fmt2(r.tunch),
-    fmt2(r.wastage),
-    String(r.pieces || 0),
-    fmt2(r.labour),
-    fmt3(r.silver),
-    formatJournalMoney(r.amount),
+  // Top-left phone numbers + centered bold company title (matching reference print screenshot)
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(v.company_phone || '9328388666 / 9714388666', margin + 40, 26);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text(v.company_name || 'RUDRA SILVER ORNAMENTS', pageWidth / 2, 46, { align: 'center' });
+
+  // Bordered 2-column Supplier & Voucher Info Box
+  const boxY = 56;
+  const boxH = 44;
+  const rightBoxW = 135;
+  const leftBoxW = contentWidth - rightBoxW;
+
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.7);
+  doc.rect(margin, boxY, contentWidth, boxH);
+  doc.line(margin + leftBoxW, boxY, margin + leftBoxW, boxY + boxH);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text((v.supplier_name || '—').toUpperCase(), margin + 6, boxY + 13);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  let infoY = boxY + 26;
+  if (v.supplier_city) {
+    doc.text(v.supplier_city.toUpperCase(), margin + 14, infoY);
+    infoY += 12;
+  }
+  if (v.supplier_phone) {
+    doc.text(`Ph # ${v.supplier_phone}`, margin + 14, infoY);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('Vou.No.:', margin + leftBoxW + 8, boxY + 15);
+  doc.setFont('helvetica', 'normal');
+  doc.text(String(v.voucher_no || ''), pageWidth - margin - 8, boxY + 15, { align: 'right' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Date :', margin + leftBoxW + 8, boxY + 32);
+  doc.setFont('helvetica', 'normal');
+  doc.text(fmtDateSlash(v.voucher_date), pageWidth - margin - 8, boxY + 32, { align: 'right' });
+
+  const items = Array.isArray(v.items) ? v.items : [];
+  const totGross = items.reduce((s, r) => s + Number(r.gross_weight || 0), 0);
+  const totNet = items.reduce((s, r) => s + Number(r.net_weight || 0), 0);
+  const totSilver = items.reduce((s, r) => s + Number(r.silver || 0), 0);
+  const totAmount = items.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+  const lb = v.ledger_balance;
+  const prevBalAbs = Number(lb?.opening_or_prev ?? 0);
+  const prevType = (lb?.opening_type || 'CR').toUpperCase();
+  const prevSignedAmt = prevType === 'CR' ? -prevBalAbs : prevBalAbs;
+  const closeBalAbs = Number(lb?.closing_balance ?? 0);
+  const closeType = (lb?.closing_type || 'CR').toUpperCase();
+  const closeSignedAmt = lb?.net_amount_signed !== undefined
+    ? Number(lb.net_amount_signed)
+    : (closeType === 'CR' ? -closeBalAbs : closeBalAbs);
+
+  const prevSilver = Number(lb?.prev_silver ?? 0);
+  const closeSilver = Number(lb?.fine_silver ?? (prevSilver - totSilver));
+  const balDateStr = fmtDateSlashShort(v.bal_date || v.voucher_date);
+  const balRef = (v.bal_ref || '').trim();
+  const balLabel = balRef
+    ? `Bal. [${balRef}-${balDateStr}]`
+    : v.bal_date
+      ? `Bal. [${balDateStr}]`
+      : `Bal. [${v.voucher_no}-${balDateStr}]`;
+
+  const bodyRows: any[] = items.map((r) => [
+    `${r.type || 'P'}   ${r.description || '—'}`,
+    r.stamp && r.stamp !== 'P' && r.stamp !== '—' ? r.stamp : '',
+    fmtNz3(r.gross_weight),
+    fmtNz3(r.less_weight),
+    fmtNz3(r.net_weight),
+    r.tunch > 0 ? fmt2(r.tunch) : '',
+    r.wastage > 0 ? fmt2(r.wastage) : '',
+    fmtNzInt(r.pieces),
+    fmtNz2(r.labour),
+    fmtNz3(r.silver),
+    fmtAmt(r.amount),
+  ]);
+
+  if (bodyRows.length === 0) {
+    bodyRows.push(['P', '', '', '', '', '', '', '', '', '', '']);
+  }
+
+  // Total Row — old print only shows G.Wt, Net Wt, Silver and Amount totals.
+  bodyRows.push([
+    { content: 'Total', styles: { fontStyle: 'bold', halign: 'left' } },
+    { content: '', styles: { fontStyle: 'bold' } },
+    { content: fmtNz3(totGross), styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: '', styles: { fontStyle: 'bold' } },
+    { content: fmtNz3(totNet), styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: '', styles: { fontStyle: 'bold' } },
+    { content: '', styles: { fontStyle: 'bold' } },
+    { content: '', styles: { fontStyle: 'bold' } },
+    { content: '', styles: { fontStyle: 'bold' } },
+    { content: `S.${fmt3(totSilver)}`, styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: fmtAmt(totAmount), styles: { fontStyle: 'bold', halign: 'right' } },
+  ]);
+
+  // LB Bal. Row
+  bodyRows.push([
+    { content: 'LB', styles: { halign: 'left' } },
+    { content: balLabel, colSpan: 8, styles: { halign: 'left' } },
+    { content: `S.${fmt3(prevSilver)}`, styles: { halign: 'right', fontStyle: 'bold' } },
+    { content: fmtAmt(prevSignedAmt), styles: { halign: 'right' } },
+  ]);
+
+  // Closing Balance Row
+  bodyRows.push([
+    { content: 'Closing Balance', colSpan: 9, styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: `S.${fmt3(closeSilver)}`, styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: fmt2(closeSignedAmt), styles: { fontStyle: 'bold', halign: 'right' } },
   ]);
 
   autoTable(doc, {
-    head: [['Description', 'Stamp', 'G. Wt.', 'Less Wt.', 'Net Wt.', 'Tunch', 'Wstg', 'Pcs', 'Labour', 'Silver', 'Amount']],
-    body: bodyRows.length > 0 ? bodyRows : [['—', '—', '0.000', '0.000', '0.000', '0.00', '0.00', '0', '0.00', '0.000', '0.00']],
-    foot: [[
-      'TOTAL',
-      '',
-      fmt3(totGross),
-      fmt3(totLess),
-      fmt3(totNet),
-      '',
-      '',
-      String(totPcs),
-      fmt2(totLabour),
-      fmt3(totSilver),
-      formatJournalMoney(totAmount),
+    head: [[
+      'Description',
+      'Stamp',
+      'G. Wt.',
+      'Less Wt.',
+      'Net Wt.',
+      'Tunch',
+      'Wstg',
+      'Pcs',
+      'Labour',
+      'Silver',
+      'Amount',
     ]],
-    startY: y + 12,
+    body: bodyRows,
+    startY: boxY + boxH,
     margin: { left: margin, right: margin, top: 36, bottom: 52 },
     theme: 'grid',
     styles: {
       font: 'helvetica',
       fontSize: 7.5,
-      cellPadding: 3.5,
+      cellPadding: 2.5,
       textColor: [0, 0, 0],
       lineColor: [0, 0, 0],
-      lineWidth: 0.4,
+      lineWidth: 0.5,
       overflow: 'linebreak',
       valign: 'middle',
     },
     headStyles: {
-      fillColor: [241, 245, 249],
+      fillColor: [255, 255, 255],
       textColor: [0, 0, 0],
       fontStyle: 'bold',
-      fontSize: 7.5,
+      fontSize: 8,
       halign: 'center',
-    },
-    footStyles: {
-      fillColor: [248, 250, 252],
-      textColor: [0, 0, 0],
-      fontStyle: 'bold',
-      fontSize: 7.5,
+      cellPadding: 2,
     },
     columnStyles: {
-      0: { cellWidth: contentWidth - 418, halign: 'left' },
-      1: { cellWidth: 44, halign: 'center' },
-      2: { cellWidth: 40, halign: 'right' },
-      3: { cellWidth: 38, halign: 'right' },
+      0: { cellWidth: contentWidth - 384, halign: 'left' },
+      1: { cellWidth: 30, halign: 'center' },
+      2: { cellWidth: 38, halign: 'right' },
+      3: { cellWidth: 40, halign: 'right' },
       4: { cellWidth: 40, halign: 'right' },
-      5: { cellWidth: 34, halign: 'right' },
-      6: { cellWidth: 32, halign: 'right' },
-      7: { cellWidth: 26, halign: 'right' },
-      8: { cellWidth: 42, halign: 'right' },
-      9: { cellWidth: 44, halign: 'right' },
-      10: { cellWidth: 58, halign: 'right' },
-    },
-    didParseCell: (data) => {
-      if ((data.section === 'head' || data.section === 'foot') && data.column.index >= 2) {
-        data.cell.styles.halign = data.column.index === 1 ? 'center' : 'right';
-      }
-      if ((data.section === 'head' || data.section === 'foot') && data.column.index === 0) {
-        data.cell.styles.halign = 'left';
-      }
+      5: { cellWidth: 32, halign: 'right' },
+      6: { cellWidth: 28, halign: 'right' },
+      7: { cellWidth: 22, halign: 'right' },
+      8: { cellWidth: 36, halign: 'right' },
+      9: { cellWidth: 56, halign: 'right' },
+      10: { cellWidth: 62, halign: 'right' },
     },
   });
 
-  let afterY = ((doc as any).lastAutoTable?.finalY || y + 80) + 18;
-  if (afterY > pageHeight - 130) {
-    doc.addPage();
-    afterY = 48;
-  }
+  const afterY = ((doc as any).lastAutoTable?.finalY || boxY + boxH + 60) + 12;
 
-  // Ledger Balance & Closing Balance Box
-  const lb = v.ledger_balance;
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.5);
-  doc.rect(margin, afterY, contentWidth, 58);
-
+  // Cr. / Dr. / Nil indicators right below Silver and Amount columns
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.text('Ledger Balance Details', margin + 8, afterY + 14);
+  doc.setTextColor(0, 0, 0);
+  const silverLabel = Math.abs(closeSilver) < 0.001 ? 'Nil' : closeSilver < 0 ? 'Cr.' : 'Dr.';
+  const amtLabel = Math.abs(closeSignedAmt) < 0.005 ? 'Nil' : closeSignedAmt < 0 ? 'Cr.' : 'Dr.';
+  doc.text(silverLabel, margin + contentWidth - 62, afterY, { align: 'right' });
+  doc.text(amtLabel, margin + contentWidth - 4, afterY, { align: 'right' });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  const prevBal = Number(lb?.opening_or_prev ?? 0);
-  const prevType = lb?.opening_type || 'CR';
-  const curAmt = Number(lb?.current_amount ?? totAmount);
-  const closeBal = Number(lb?.closing_balance ?? curAmt);
-  const closeType = lb?.closing_type || 'CR';
-
-  doc.text(`Previous Balance : INR ${formatJournalMoney(prevBal)} ${prevType}`, margin + 8, afterY + 30);
-  doc.text(`Current Voucher  : INR ${formatJournalMoney(curAmt)}`, margin + 8, afterY + 44);
-
-  doc.setFont('helvetica', 'bold');
-  doc.text(`Closing Balance : INR ${formatJournalMoney(closeBal)} ${closeType}`, pageWidth - margin - 8, afterY + 30, { align: 'right' });
-  if (lb && (Number(lb.fine_gold || 0) !== 0 || Number(lb.fine_silver || 0) !== 0)) {
-    doc.setFont('helvetica', 'normal');
-    doc.text(
-      `Metal Fine Bal — Gold: ${fmt3(lb.fine_gold || 0)} g | Silver: ${fmt3(lb.fine_silver || 0)} g`,
-      pageWidth - margin - 8,
-      afterY + 44,
-      { align: 'right' }
-    );
-  }
-
-  afterY += 74;
   if (v.narration && v.narration.trim()) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text('Narration:', margin, afterY);
     doc.setFont('helvetica', 'normal');
-    const narrLines = doc.splitTextToSize(v.narration.trim(), contentWidth - 55) as string[];
-    doc.text(narrLines, margin + 52, afterY);
+    doc.setFontSize(8);
+    doc.text(`Narration: ${v.narration.trim()}`, margin, afterY + 14);
   }
 
   // Page numbers ("Page 1 Of 1") on all pages
@@ -965,8 +1006,8 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
     doc.setPage(p);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Page ${p} Of ${totalPages}`, pageWidth - margin, pageHeight - 20, { align: 'right' });
+    doc.setTextColor(0, 0, 0);
+    doc.text(`Page ${p} Of ${totalPages}`, pageWidth - margin, afterY + 26, { align: 'right' });
   }
 
   return doc;

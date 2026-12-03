@@ -170,21 +170,6 @@ export const PurchaseReceiptModal: React.FC<Props> = ({
                     </select>
                   </div>
 
-                  <div className="sm:col-span-6">
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Account / Ledger</label>
-                    <select
-                      value={row.ledger_id}
-                      onChange={(e) => updateField(idx, 'ledger_id', Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                    >
-                      <option value={0}>-- Select Account / Ledger --</option>
-                      {ledgerOptions.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.ledger_name} ({l.group_name})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
 
                   <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Amount (₹)</label>

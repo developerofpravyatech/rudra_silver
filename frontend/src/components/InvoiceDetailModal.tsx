@@ -1,12 +1,41 @@
 import React from 'react';
 
+import { useState } from 'react';
+import { whatsappShareDocument } from '../services/api';
+import { buildInvoicePdfBase64 } from '../utils/reportPdf';
+
 interface InvoiceDetailModalProps {
   invoice: any;
   onClose: () => void;
 }
 
 export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({ invoice, onClose }) => {
+  const [waStatus, setWaStatus] = useState<string | null>(null);
   if (!invoice) return null;
+
+  const handleWhatsApp = async () => {
+    const to = invoice.account_mobile || invoice.party_mobile || '';
+    if (!to) { setWaStatus('No mobile number available for this invoice.'); return; }
+    setWaStatus('Sending...');
+    try {
+      const msg = `Rudra Silver Invoice #${invoice.voucher_no || invoice.id} | Amount: Rs.${Number(invoice.net_amount ?? invoice.grand_total ?? 0).toFixed(2)} | Status: ${invoice.payment_status || 'UNPAID'}`;
+      let r: { success: boolean; message: string };
+      try {
+        const pdfBase64 = buildInvoicePdfBase64(invoice);
+        r = await whatsappShareDocument({
+          to,
+          message: msg,
+          pdfBase64,
+          fileName: `Invoice_${invoice.voucher_no || invoice.id}.pdf`,
+        });
+      } catch {
+        r = await whatsappShareDocument({ to, message: msg });
+      }
+      setWaStatus(r.message);
+    } catch (e: any) {
+      setWaStatus(e.message || 'WhatsApp send failed.');
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
@@ -19,6 +48,11 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({ invoice,
           <button onClick={onClose} className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer">
             ✕
           </button>
+        </div>
+
+        <div className="flex items-center gap-2 mb-4">
+          <button onClick={handleWhatsApp} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">Send on WhatsApp</button>
+          {waStatus && <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{waStatus}</span>}
         </div>
 
         {/* A. Invoice Information Section */}

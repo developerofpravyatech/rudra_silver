@@ -7,7 +7,10 @@ export type AdjustmentCategory =
   | 'SILVER_BHAV'
   | 'TRANSFER'
   | 'BALANCE_ADJUST'
-  | 'COMMISSION';
+  | 'COMMISSION'
+  | 'ADD'
+  | 'LESS'
+  | 'ROUND_OFF';
 
 export interface VoucherAdjustmentItem {
   adj_category: AdjustmentCategory;
@@ -109,55 +112,57 @@ export const BhavModal: React.FC<{
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
       <div className="w-full max-w-lg bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-white/[0.03]">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{metal === 'GOLD' ? '6-Gold Bhav' : '7-Silver Bhav'}</h3>
-          <button type="button" onClick={onCancel} className="p-1 text-slate-400 hover:text-slate-700"><X className="w-4 h-4" /></button>
+          <h3 className="text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
+            {metal === 'GOLD' ? 'GOLD BHAV' : 'SILVER BHAV'}
+          </h3>
+          <button type="button" onClick={onCancel} className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
-        <div className="p-5 space-y-3 text-xs">
-          {error && <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{error}</div>}
-          <div className="flex gap-4 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5">
+        <div className="p-5 space-y-3.5 text-xs">
+          {error && <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
+          <div className="flex items-center gap-6 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5">
             <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-200">
-              <input type="radio" checked={side === 'PURCHASE'} onChange={() => setSide('PURCHASE')} /> Purchase
+              <input type="radio" className="accent-blue-600 cursor-pointer" checked={side === 'SALE'} onChange={() => setSide('SALE')} /> Sale
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-200">
-              <input type="radio" checked={side === 'SALE'} onChange={() => setSide('SALE')} /> Sale
+              <input type="radio" className="accent-blue-600 cursor-pointer" checked={side === 'PURCHASE'} onChange={() => setSide('PURCHASE')} /> Purchase
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Weight (g)</label>
               <input type="text" value={weight} onChange={(e) => { setWeight(e.target.value); recalc(e.target.value, tunch, secondTunch, rate); }} placeholder="0.000"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100" />
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
             </div>
             <div>
               <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Tunch (%)</label>
               <input type="text" value={tunch} onChange={(e) => { setTunch(e.target.value); recalc(weight, e.target.value, secondTunch, rate); }} placeholder="99.50"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100" />
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
             </div>
             <div>
               <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Rate (₹/g)</label>
               <input type="text" value={rate} onChange={(e) => { setRate(e.target.value); recalc(weight, tunch, secondTunch, e.target.value); }} placeholder="0.00"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100" />
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Second Tunch (%)</label>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Tunch 2 (%)</label>
               <input type="text" value={secondTunch} onChange={(e) => { setSecondTunch(e.target.value); recalc(weight, tunch, e.target.value, rate); }} placeholder="100.00"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100" />
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
             </div>
           </div>
           <div>
             <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Value (₹)</label>
             <input type="text" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0.00"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] font-mono font-bold text-right text-slate-900 dark:text-slate-100" />
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] font-mono font-bold text-right text-blue-700 dark:text-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
           </div>
           <div>
             <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Narration</label>
-            <input type="text" value={narration} onChange={(e) => setNarration(e.target.value)} placeholder="Bhav narration..."
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100" />
+            <textarea rows={2} value={narration} onChange={(e) => setNarration(e.target.value)} placeholder="Bhav narration..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
           </div>
         </div>
         <div className="px-5 py-3 border-t border-slate-200 dark:border-white/10 flex justify-end gap-2 bg-slate-50 dark:bg-white/[0.02]">
-          <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300">Cancel</button>
-          <button type="button" onClick={handleSave} className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"><Save className="w-3.5 h-3.5" /> Save</button>
+          <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer">Cancel</button>
+          <button type="button" onClick={handleSave} className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer"><Save className="w-3.5 h-3.5" /> Save</button>
         </div>
       </div>
     </div>
@@ -172,10 +177,11 @@ export const TransferBalanceModal: React.FC<{
   category: 'ADJUST' | 'TRANSFER' | 'BALANCE_ADJUST';
   title: string;
   ledgerOptions: LedgerOpt[];
+  accountBalances?: Record<number, { balance?: number | string; balance_type?: string }>;
   initial?: VoucherAdjustmentItem | null;
   onSave: (item: VoucherAdjustmentItem) => void;
   onCancel: () => void;
-}> = ({ isOpen, category, title, ledgerOptions, initial, onSave, onCancel }) => {
+}> = ({ isOpen, category, title, ledgerOptions, accountBalances, initial, onSave, onCancel }) => {
   const [side, setSide] = useState<'DR' | 'CR'>('DR');
   const [accountId, setAccountId] = useState<number>(0);
   const [relatedName, setRelatedName] = useState('');
@@ -256,10 +262,17 @@ export const TransferBalanceModal: React.FC<{
               {ledgerOptions.map((l) => <option key={l.id} value={l.id}>{l.ledger_name} ({l.group_name})</option>)}
             </select>
           </div>
-          <div>
-            <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Related Account / Detail</label>
-            <input type="text" value={relatedName} onChange={(e) => setRelatedName(e.target.value)} placeholder="Optional reference / party..."
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100" />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Account Name</label>
+              <input type="text" readOnly value={ledgerOptions.find((l) => l.id === accountId)?.ledger_name || ''}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] text-slate-900 dark:text-slate-100" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Balance</label>
+              <input type="text" readOnly value={accountId > 0 && accountBalances?.[accountId] ? `${accountBalances[accountId].balance_type || ''} ${Number(accountBalances[accountId].balance ?? 0).toFixed(2)}` : '—'}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] font-mono text-right text-slate-900 dark:text-slate-100" />
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
@@ -455,50 +468,57 @@ export const FinalAmountModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-white/[0.03]">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Final Amount (F3)</h3>
-          <button type="button" onClick={onCancel} className="p-1 text-slate-400 hover:text-slate-700"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="p-5 space-y-3 text-xs">
-          {error && <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 flex items-center gap-2"><AlertCircle className="w-4 h-4" />{error}</div>}
-          <div className="flex justify-between px-3 py-2 rounded-xl bg-slate-100 dark:bg-white/5 font-semibold">
-            <span>Bill Total:</span><span className="font-mono">₹{billTotal.toFixed(2)}</span>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Discount (₹)</label>
-              <input type="text" value={discStr} onChange={(e) => setDiscStr(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Final Amount (₹)</label>
-              <input type="text" readOnly value={finalAmt.toFixed(2)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] font-mono font-bold text-right text-indigo-700 dark:text-indigo-300" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Cash Paid (₹)</label>
-              <input type="text" value={paidStr} onChange={(e) => setPaidStr(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Net Balance (₹)</label>
-              <input type="text" readOnly value={netBal.toFixed(2)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] font-mono font-bold text-right text-amber-700 dark:text-amber-300" />
-            </div>
-          </div>
+      <div className="w-full max-w-sm bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-white/[0.03]">
           <div>
-            <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Change To A/c</label>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Final Amount / Adjust</h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">F3- Change To Closing Amt</p>
+          </div>
+          <button type="button" onClick={onCancel} className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="p-4 space-y-2 text-xs">
+          {error && <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Final Amount</label>
+            <input type="text" readOnly value={finalAmt.toFixed(2)}
+              className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] font-mono font-bold text-right text-blue-700 dark:text-blue-300" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Discount</label>
+            <input type="text" value={discStr} onChange={(e) => setDiscStr(e.target.value)}
+              className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Cash Paid</label>
+            <input type="text" value={paidStr} onChange={(e) => setPaidStr(e.target.value)}
+              className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Net.Bal.</label>
+            <input type="text" readOnly value={netBal.toFixed(2)}
+              className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] font-mono font-bold text-right text-amber-700 dark:text-amber-300" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Change To A/c</label>
             <select value={accId} onChange={(e) => setAccId(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-slate-900 dark:text-slate-100">
-              <option value={0}>-- Select Cash / Bank Account --</option>
+              className="w-40 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161b26] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+              <option value={0}>-- Select A/c --</option>
               {ledgerOptions.map((l) => <option key={l.id} value={l.id}>{l.ledger_name} ({l.group_name})</option>)}
             </select>
           </div>
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={() => setPaidStr(finalAmt.toFixed(2))}
+              className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              F3- Change To Closing Amt
+            </button>
+          </div>
         </div>
-        <div className="px-5 py-3 border-t border-slate-200 dark:border-white/10 flex justify-end gap-2 bg-slate-50 dark:bg-white/[0.02]">
-          <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300">Cancel</button>
-          <button type="button" onClick={handleSave} className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"><Save className="w-3.5 h-3.5" /> Save</button>
+        <div className="px-4 py-2.5 border-t border-slate-200 dark:border-white/10 flex justify-end gap-2 bg-slate-50 dark:bg-white/[0.02]">
+          <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer">Cancel</button>
+          <button type="button" onClick={handleSave} className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer"><Save className="w-3.5 h-3.5" /> Save</button>
         </div>
       </div>
     </div>
