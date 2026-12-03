@@ -1,4 +1,4 @@
-﻿import { notify, confirmDelete } from '../utils/notify';
+import { notify, confirmDelete } from '../utils/notify';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck,
