@@ -393,12 +393,8 @@ class Customer {
             $checkStmt->execute([':name' => $ledgerName]);
             $existingLedgerId = $checkStmt->fetchColumn();
 
-            if ($existingLedgerId) {
-                // Ledger already exists - link it to this customer via account_ref_id
-                $updateStmt = $db->prepare("UPDATE ledgers SET account_ref_id = :cid WHERE id = :lid");
-                $updateStmt->execute([':cid' => $newId, ':lid' => $existingLedgerId]);
-            } else {
-                // Create new ledger under Sundry Debtors (Customers) group
+            if (!$existingLedgerId) {
+                // Create new ledger under Sundry Debtors (Customers) group (do not set account_ref_id, which references accounts.id)
                 $groupStmt = $db->prepare("SELECT id FROM account_groups WHERE name = :gname LIMIT 1");
                 $groupStmt->execute([':gname' => 'Sundry Debtors (Customers)']);
                 $groupId = (int)($groupStmt->fetchColumn() ?: 1);
@@ -406,9 +402,9 @@ class Customer {
                 $code = \Models\Ledger::nextCode();
                 $ins = $db->prepare("
                     INSERT INTO ledgers (ledger_code, ledger_name, group_id, opening_balance, opening_balance_type, status, account_ref_id, created_at, updated_at)
-                    VALUES (:code, :name, :gid, 0, 'NIL', 'ACTIVE', :cid, NOW(), NOW())
+                    VALUES (:code, :name, :gid, 0, 'NIL', 'ACTIVE', NULL, NOW(), NOW())
                 ");
-                $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId, ':cid' => $newId]);
+                $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId]);
             }
 
             $db->commit();
@@ -511,18 +507,16 @@ class Customer {
                 ':LeaveBlank'  => (int)$normalized['LeaveBlank'],
             ]);
 
-            // Update linked ledger name if customer name changed
+            // Update linked ledger name if customer name changed (match by old ledger_name so we never collide with accounts.id)
             $oldName = $existing['Name'];
             $newName = $normalized['Name'];
             if ($oldName !== $newName) {
-                // Find the existing ledger linked to this customer
-                $ledgerStmt = $db->prepare("SELECT id FROM ledgers WHERE account_ref_id = :cid AND status != 'DELETED' LIMIT 1");
-                $ledgerStmt->execute([':cid' => $id]);
+                $ledgerStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :old_name AND account_ref_id IS NULL AND status != 'DELETED' LIMIT 1");
+                $ledgerStmt->execute([':old_name' => $oldName]);
                 $existingLedgerId = $ledgerStmt->fetchColumn();
 
                 if ($existingLedgerId) {
-                    // Update the ledger name to match new customer name
-                    $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name WHERE id = :lid");
+                    $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name, updated_at = NOW() WHERE id = :lid");
                     $ledgerUpdate->execute([':name' => $newName, ':lid' => $existingLedgerId]);
                 }
             }
