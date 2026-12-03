@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { showErrorAlert } from './alert';
 import { amountInWordsIndian } from './amountInWords';
 import { fetchWhatsAppStatus, whatsappShareDocument } from '../services/api';
+import { drawRudraPdfHeader, RUDRA_LOGO_DARK_PNG, RUDRA_LOGO_ASPECT } from './rudraLogo';
 
 export interface ReportColumnDef {
   header: string;
@@ -41,22 +42,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
   const marginRight = 30;
 
   // 1. Company Branding & Header
-  doc.setFillColor(15, 23, 42); // slate-900
-  doc.rect(0, 0, pageWidth, 42, 'F');
-
-  // Gold accent line
-  doc.setFillColor(217, 119, 6); // amber-600
-  doc.rect(0, 42, pageWidth, 3, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('RUDRA SILVER JEWELLERY ERP', marginLeft, 26);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(203, 213, 225); // slate-300
-  doc.text('Official Accounting & Stock Register Report', pageWidth - marginRight, 26, { align: 'right' });
+  drawRudraPdfHeader(doc, pageWidth, marginLeft, marginRight, 'Official Accounting & Stock Register Report', 44);
 
   // 2. Report Title & Generation Metadata
   let currentY = 62;
@@ -451,19 +437,7 @@ export function buildVoucherPdf(v: VoucherPdfData): jsPDF {
   const margin = 32;
 
   // Header
-  doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, pageWidth, 48, 'F');
-  doc.setFillColor(217, 119, 6);
-  doc.rect(0, 48, pageWidth, 3, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('RUDRA SILVER JEWELLERY ERP', margin, 26);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(203, 213, 225);
-  doc.text(`${v.voucher_type} VOUCHER`, pageWidth - margin, 26, { align: 'right' });
+  drawRudraPdfHeader(doc, pageWidth, margin, margin, `${v.voucher_type} VOUCHER`, 48);
 
   let y = 72;
   doc.setTextColor(15, 23, 42);
@@ -609,7 +583,10 @@ export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
   const margin = 40;
   const contentWidth = pageWidth - margin * 2;
 
-  // Company name — centered at the top
+  // Rudra Silver logo (top-left) + centered company name
+  const jLogoH = 26;
+  doc.addImage(RUDRA_LOGO_DARK_PNG, 'PNG', margin, 24, jLogoH * RUDRA_LOGO_ASPECT, jLogoH);
+
   doc.setTextColor(0, 0, 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
@@ -747,19 +724,7 @@ export function buildInvoicePdf(inv: any): jsPDF {
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 28;
 
-  doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, pageWidth, 48, 'F');
-  doc.setFillColor(217, 119, 6);
-  doc.rect(0, 48, pageWidth, 3, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('RUDRA SILVER JEWELLERY ERP', margin, 26);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(203, 213, 225);
-  doc.text(`${inv.voucher_type || 'TAX'} INVOICE`, pageWidth - margin, 26, { align: 'right' });
+  drawRudraPdfHeader(doc, pageWidth, margin, margin, `${inv.voucher_type || 'TAX'} INVOICE`, 48);
 
   let y = 70;
   doc.setTextColor(15, 23, 42);
@@ -924,7 +889,11 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
     return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : value;
   };
 
-  // Top-left phone numbers + centered bold company title (matching reference print screenshot)
+  // Top-left phone numbers, top-right Rudra Silver logo, centered bold company title
+  const pLogoH = 22;
+  const pLogoW = pLogoH * RUDRA_LOGO_ASPECT;
+  doc.addImage(RUDRA_LOGO_DARK_PNG, 'PNG', pageWidth - margin - pLogoW, 12, pLogoW, pLogoH);
+
   doc.setTextColor(0, 0, 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);

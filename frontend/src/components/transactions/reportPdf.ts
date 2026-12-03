@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import Swal from 'sweetalert2';
 import { showErrorAlert } from '../../utils/alert';
 import { sharePdfViaGatewayIfConnected } from '../../utils/reportPdf';
+import { drawRudraPdfHeader } from '../../utils/rudraLogo';
 
 export interface ReportColumnDef {
     header: string;
@@ -40,22 +41,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
     const marginRight = 30;
 
     // 1. Company Branding & Header
-    doc.setFillColor(15, 23, 42); // slate-900
-    doc.rect(0, 0, pageWidth, 42, 'F');
-
-    // Gold accent line
-    doc.setFillColor(217, 119, 6); // amber-600
-    doc.rect(0, 42, pageWidth, 3, 'F');
-
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text('RUDRA SILVER JEWELLERY ERP', marginLeft, 26);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(203, 213, 225); // slate-300
-    doc.text('Official Accounting & Stock Register Report', pageWidth - marginRight, 26, { align: 'right' });
+    drawRudraPdfHeader(doc, pageWidth, marginLeft, marginRight, 'Official Accounting & Stock Register Report', 44);
 
     // 2. Report Title & Generation Metadata
     let currentY = 62;
