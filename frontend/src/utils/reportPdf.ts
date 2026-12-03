@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import Swal from 'sweetalert2';
 import { showErrorAlert } from './alert';
 import { amountInWordsIndian } from './amountInWords';
+import { fetchWhatsAppStatus, whatsappShareDocument } from '../services/api';
 
 export interface ReportColumnDef {
   header: string;
@@ -239,11 +240,111 @@ export async function downloadReportPdf(options: ReportPdfOptions): Promise<void
 }
 
 /**
+ * If the WhatsApp Gateway is connected, prompts for recipient & message and dispatches
+ * the PDF directly through the gateway. Returns 'sent' | 'cancelled' | 'fallback'.
+ */
+export async function sharePdfViaGatewayIfConnected(params: {
+  doc: jsPDF;
+  filename: string;
+  title: string;
+  defaultMessage: string;
+  recipientPhone?: string;
+}): Promise<'sent' | 'cancelled' | 'fallback'> {
+  let waStatus: { connected?: boolean; phone?: string } | null = null;
+  try {
+    waStatus = await fetchWhatsAppStatus();
+  } catch {
+    return 'fallback';
+  }
+
+  if (!waStatus?.connected) {
+    return 'fallback';
+  }
+
+  const cleanDefault = (params.recipientPhone || '').replace(/[^0-9]/g, '');
+  const escapedTitle = params.title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escapedGateway = (waStatus.phone || 'Connected').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const promptResult = await Swal.fire({
+    title: 'Send on WhatsApp',
+    html: `
+      <div style="text-align:left;font-size:13px;">
+        <div style="margin-bottom:10px;padding:6px 10px;border-radius:8px;background:#ecfdf5;color:#065f46;font-weight:600;font-size:12px;">
+          Gateway Connected (${escapedGateway})
+        </div>
+        <label style="display:block;font-weight:600;margin-bottom:4px;">Recipient WhatsApp Number</label>
+        <input id="wa-recipient-phone" type="tel" class="swal2-input" style="margin:0 0 12px 0;width:100%;box-sizing:border-box;" placeholder="e.g. 9876543210 or 919876543210" value="${cleanDefault}" />
+        <label style="display:block;font-weight:600;margin-bottom:4px;">Message (${escapedTitle})</label>
+        <textarea id="wa-share-message" class="swal2-textarea" style="margin:0;width:100%;height:90px;box-sizing:border-box;">${params.defaultMessage.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</textarea>
+      </div>
+    `,
+    showCancelButton: true,
+    showDenyButton: true,
+    confirmButtonText: 'Send PDF via Gateway',
+    denyButtonText: 'Use WhatsApp Web',
+    cancelButtonText: 'Cancel',
+    confirmButtonColor: '#059669',
+    denyButtonColor: '#d97706',
+    focusConfirm: false,
+    preConfirm: () => {
+      const phoneInput = document.getElementById('wa-recipient-phone') as HTMLInputElement | null;
+      const msgInput = document.getElementById('wa-share-message') as HTMLTextAreaElement | null;
+      const digits = (phoneInput?.value || '').replace(/\D/g, '');
+      if (digits.length < 10) {
+        Swal.showValidationMessage('Please enter a valid 10-digit WhatsApp number.');
+        return false;
+      }
+      return {
+        to: digits,
+        message: (msgInput?.value || '').trim() || params.defaultMessage,
+      };
+    },
+  });
+
+  if (promptResult.isDismissed) {
+    return 'cancelled';
+  }
+  if (promptResult.isDenied) {
+    return 'fallback';
+  }
+
+  const values = promptResult.value as { to: string; message: string };
+  const pdfBase64 = params.doc.output('datauristring').split(',')[1] || '';
+
+  Swal.fire({
+    title: 'Sending via WhatsApp...',
+    text: `Dispatching ${params.filename} to ${values.to}`,
+    allowOutsideClick: false,
+    didOpen: () => Swal.showLoading(),
+  });
+
+  const res = await whatsappShareDocument({
+    to: values.to,
+    message: values.message,
+    pdfBase64,
+    fileName: params.filename,
+  });
+
+  if (!res.success) {
+    throw new Error(res.message || 'Failed to send PDF via WhatsApp Gateway.');
+  }
+
+  await Swal.fire({
+    icon: 'success',
+    title: 'Sent on WhatsApp',
+    text: res.message || `${params.filename} sent to ${values.to}.`,
+    timer: 3000,
+    showConfirmButton: false,
+  });
+
+  return 'sent';
+}
+
+/**
  * Shares the PDF report through WhatsApp:
- * 1. Generates PDF blob & File object.
- * 2. If navigator.canShare({ files: [file] }) is supported, shares directly with contacts/groups.
- * 3. Fallback: downloads the PDF directly, opens WhatsApp Web with prefilled message,
- *    and displays a guide dialog to attach the downloaded file.
+ * 1. If WhatsApp Gateway is connected, sends PDF directly via gateway.
+ * 2. Otherwise tries Web Share API with file attachment.
+ * 3. Fallback: downloads the PDF directly, opens WhatsApp Web with prefilled message.
  */
 export async function shareReportOnWhatsApp(
   options: ReportPdfOptions & { recipientPhone?: string }
@@ -254,6 +355,17 @@ export async function shareReportOnWhatsApp(
     const file = new File([blob], options.filename, { type: 'application/pdf' });
 
     const messageText = `Hello, please find the attached ${options.title} report from RUDRA SILVER ERP.\n\nDate: ${new Date().toLocaleDateString('en-IN')}\nTotal Records: ${options.data.length}\n\n(Generated via Rudra Silver ERP)`;
+
+    const gatewayOutcome = await sharePdfViaGatewayIfConnected({
+      doc,
+      filename: options.filename,
+      title: options.title,
+      defaultMessage: messageText,
+      recipientPhone: options.recipientPhone,
+    });
+    if (gatewayOutcome === 'sent' || gatewayOutcome === 'cancelled') {
+      return;
+    }
 
     // Check if Web Share API with file attachments is supported (e.g. mobile or supported desktop browsers)
     if (navigator.canShare && navigator.canShare({ files: [file] })) {

@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import Swal from 'sweetalert2';
 import { showErrorAlert } from '../../utils/alert';
+import { sharePdfViaGatewayIfConnected } from '../../utils/reportPdf';
 
 export interface ReportColumnDef {
     header: string;
@@ -242,6 +243,17 @@ export async function shareReportOnWhatsApp(
         const file = new File([blob], options.filename, { type: 'application/pdf' });
 
         const messageText = `Hello, please find the attached ${options.title} report from RUDRA SILVER ERP.\n\nDate: ${new Date().toLocaleDateString('en-IN')}\nTotal Records: ${options.data.length}\n\n(Generated via Rudra Silver ERP)`;
+
+        const gatewayOutcome = await sharePdfViaGatewayIfConnected({
+            doc,
+            filename: options.filename,
+            title: options.title,
+            defaultMessage: messageText,
+            recipientPhone: options.recipientPhone,
+        });
+        if (gatewayOutcome === 'sent' || gatewayOutcome === 'cancelled') {
+            return;
+        }
 
         // Check if Web Share API with file attachments is supported (e.g. mobile or supported desktop browsers)
         if (navigator.canShare && navigator.canShare({ files: [file] })) {

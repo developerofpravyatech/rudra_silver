@@ -66,14 +66,20 @@ class WhatsAppController {
             if (trim((string)$to) === '') Response::error('Recipient number is required.', 422);
             $pdfBuffer = $body['pdfBase64'] ?? null;
             $filePath = null;
-            if ($pdfBuffer) {
-                $filePath = tempnam(sys_get_temp_dir(), 'wadoc');
-                file_put_contents($filePath, base64_decode($pdfBuffer));
+            if (!empty($pdfBuffer) && is_string($pdfBuffer)) {
+                if (str_contains($pdfBuffer, ';base64,')) {
+                    $pdfBuffer = explode(';base64,', $pdfBuffer, 2)[1];
+                }
+                $decoded = base64_decode($pdfBuffer, true);
+                if ($decoded !== false && $decoded !== '') {
+                    $filePath = tempnam(sys_get_temp_dir(), 'wadoc');
+                    file_put_contents($filePath, $decoded);
+                }
             }
             $res = self::service()->sendDocument([
                 'to'       => $to,
                 'message'  => $body['message'] ?? '',
-                'pdfBuffer'=> $pdfBuffer,
+                'pdfBuffer'=> ($filePath !== null) ? $pdfBuffer : null,
                 'filePath' => $filePath,
                 'fileName' => $body['fileName'] ?? 'Document.pdf',
             ]);

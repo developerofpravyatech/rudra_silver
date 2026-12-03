@@ -150,10 +150,12 @@ class WhatsAppService {
                 CURLOPT_TIMEOUT => 60,
                 CURLOPT_HTTPHEADER => ['x-api-key: ' . $apiKey],
             ]);
+            $filePath = $params['filePath'] ?? '';
+            $fileName = $params['fileName'] ?? 'Document.pdf';
             $post = [
                 'numbers'   => $normalized,
                 'message'   => $params['message'] ?? '',
-                'attachment'=> new \CURLFile($params['filePath'] ?? tempnam(sys_get_temp_dir(), 'wa'), $params['fileName'] ?? 'Document.pdf', 'application/pdf'),
+                'attachment'=> new \CURLFile($filePath, 'application/pdf', $fileName),
             ];
             curl_setopt($ch, CURLOPT_POSTFIELDS, $post);
             $body = curl_exec($ch);

@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { useState } from 'react';
+import Swal from 'sweetalert2';
 import { whatsappShareDocument } from '../services/api';
 import { buildInvoicePdfBase64 } from '../utils/reportPdf';
 
@@ -14,8 +15,25 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({ invoice,
   if (!invoice) return null;
 
   const handleWhatsApp = async () => {
-    const to = invoice.account_mobile || invoice.party_mobile || '';
-    if (!to) { setWaStatus('No mobile number available for this invoice.'); return; }
+    let to = String(invoice.account_mobile || invoice.party_mobile || '').trim();
+    if (!to) {
+      const prompt = await Swal.fire({
+        title: 'Recipient WhatsApp Number',
+        input: 'tel',
+        inputLabel: 'Enter 10-digit mobile number (e.g. 9876543210)',
+        inputPlaceholder: '9876543210',
+        showCancelButton: true,
+        confirmButtonText: 'Send on WhatsApp',
+        confirmButtonColor: '#059669',
+        inputValidator: (val) => {
+          const digits = (val || '').replace(/\D/g, '');
+          if (digits.length < 10) return 'Please enter a valid 10-digit mobile number.';
+          return null;
+        },
+      });
+      if (!prompt.isConfirmed || !prompt.value) return;
+      to = String(prompt.value).replace(/\D/g, '');
+    }
     setWaStatus('Sending...');
     try {
       const msg = `Rudra Silver Invoice #${invoice.voucher_no || invoice.id} | Amount: Rs.${Number(invoice.net_amount ?? invoice.grand_total ?? 0).toFixed(2)} | Status: ${invoice.payment_status || 'UNPAID'}`;
