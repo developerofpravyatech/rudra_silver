@@ -5,6 +5,7 @@ import { showErrorAlert } from './alert';
 import { amountInWordsIndian } from './amountInWords';
 import { fetchWhatsAppStatus, whatsappShareDocument } from '../services/api';
 import { drawRudraPdfHeader, RUDRA_LOGO_DARK_PNG, RUDRA_LOGO_ASPECT } from './rudraLogo';
+import { PDF_FONT_NAME, registerRudraPdfFont } from './pdfFonts';
 
 export interface ReportColumnDef {
   header: string;
@@ -46,13 +47,13 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
 
   // 2. Report Title & Generation Metadata
   let currentY = 62;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(13);
   doc.setTextColor(15, 23, 42);
   doc.text(options.title.toUpperCase(), marginLeft, currentY);
 
   const genDateStr = `Generated on: ${new Date().toLocaleString('en-IN')}`;
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
   doc.text(genDateStr, pageWidth - marginRight, currentY, { align: 'right' });
@@ -67,7 +68,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
       .join('   |   ');
 
     if (filterText) {
-      doc.setFont('helvetica', 'italic');
+      doc.setFont(PDF_FONT_NAME, 'italic');
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
       doc.text(`Active Filters:  ${filterText}`, marginLeft, currentY);
@@ -121,7 +122,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
     showFoot: 'lastPage',
     theme: 'grid',
     styles: {
-      font: 'helvetica',
+      font: PDF_FONT_NAME,
       fontSize: 7.5,
       cellPadding: { top: 3.5, right: 3.5, bottom: 3.5, left: 3.5 },
       overflow: 'linebreak',
@@ -152,10 +153,10 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
         doc.setFillColor(15, 23, 42);
         doc.rect(0, 0, pageWidth, 28, 'F');
         doc.setTextColor(255, 255, 255);
-        doc.setFont('helvetica', 'bold');
+        doc.setFont(PDF_FONT_NAME, 'bold');
         doc.setFontSize(9);
         doc.text(`RUDRA SILVER ERP – ${options.title.toUpperCase()}`, marginLeft, 18);
-        doc.setFont('helvetica', 'normal');
+        doc.setFont(PDF_FONT_NAME, 'normal');
         doc.setFontSize(7.5);
         doc.setTextColor(203, 213, 225);
         doc.text(genDateStr, pageWidth - marginRight, 18, { align: 'right' });
@@ -164,7 +165,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
       // Running footer on every page
       const totalPages = (doc as any).internal.getNumberOfPages();
       const pageStr = `Page ${data.pageNumber} of ${totalPages}`;
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(PDF_FONT_NAME, 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(148, 163, 184);
       doc.text(
@@ -441,13 +442,13 @@ export function buildVoucherPdf(v: VoucherPdfData): jsPDF {
 
   let y = 72;
   doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(11);
   doc.text(`Voucher No: ${v.series ? v.series + '/' : ''}${v.voucher_no}`, margin, y);
   doc.text(`Date: ${v.voucher_date}`, pageWidth - margin, y, { align: 'right' });
 
   y += 18;
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(9.5);
   doc.text(`Party / Account: ${v.account_name || '—'}`, margin, y);
   if (v.payment_mode) {
@@ -491,16 +492,16 @@ export function buildVoucherPdf(v: VoucherPdfData): jsPDF {
     startY: y,
     margin: { left: margin, right: margin },
     theme: 'grid',
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 8.5 },
-    footStyles: { fillColor: [254, 243, 199], textColor: [120, 53, 15], fontStyle: 'bold', fontSize: 8.5 },
-    styles: { fontSize: 8.5, cellPadding: 5 },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], font: PDF_FONT_NAME, fontSize: 8.5 },
+    footStyles: { fillColor: [254, 243, 199], textColor: [120, 53, 15], font: PDF_FONT_NAME, fontStyle: 'bold', fontSize: 8.5 },
+    styles: { font: PDF_FONT_NAME, fontSize: 8.5, cellPadding: 5 },
     columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' } },
   });
 
   y = ((doc as any).lastAutoTable?.finalY || y + 80) + 18;
 
   if (v.allocations && v.allocations.length > 0) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT_NAME, 'bold');
     doc.setFontSize(9.5);
     doc.text('Invoice Allocations:', margin, y);
     y += 8;
@@ -510,13 +511,14 @@ export function buildVoucherPdf(v: VoucherPdfData): jsPDF {
       startY: y,
       margin: { left: margin, right: margin },
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 4 },
+      headStyles: { font: PDF_FONT_NAME },
+      styles: { font: PDF_FONT_NAME, fontSize: 8, cellPadding: 4 },
       columnStyles: { 2: { halign: 'right' } },
     });
     y = ((doc as any).lastAutoTable?.finalY || y + 40) + 18;
   }
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(9);
   doc.text(`Narration: ${v.narration || '—'}`, margin, y);
 
@@ -578,6 +580,7 @@ function formatJournalDate(value?: string): string {
 
 export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  registerRudraPdfFont(doc);
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 40;
@@ -588,7 +591,7 @@ export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
   doc.addImage(RUDRA_LOGO_DARK_PNG, 'PNG', margin, 24, jLogoH * RUDRA_LOGO_ASPECT, jLogoH);
 
   doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(18);
   doc.text(v.company_name || 'RUDRA SILVER ORNAMENTS', pageWidth / 2, 56, { align: 'center' });
 
@@ -604,7 +607,7 @@ export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
   // Voucher number (left) with date directly below it
   const voucherLabel = `${v.series ? v.series + '/' : ''}${v.voucher_no}`;
   let y = 106;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(9.5);
   doc.text(`Voucher No. : ${voucherLabel}`, margin, y);
   y += 15;
@@ -628,7 +631,7 @@ export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
     margin: { left: margin, right: margin, top: 40, bottom: 60 },
     theme: 'grid',
     styles: {
-      font: 'helvetica',
+      font: PDF_FONT_NAME,
       fontSize: 10,
       cellPadding: 6,
       textColor: [0, 0, 0],
@@ -672,19 +675,19 @@ export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
   let afterY = ((doc as any).lastAutoTable?.finalY || y + 60) + 26;
 
   // Amount in words
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(9.5);
   doc.text('Amount in Words:', margin, afterY);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   const wordsLines = doc.splitTextToSize(amountInWordsIndian(totalDr), contentWidth) as string[];
   doc.text(wordsLines, margin, afterY + 14);
   afterY += 14 + wordsLines.length * 12 + 8;
 
   // Narration (optional)
   if (v.narration && v.narration.trim()) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT_NAME, 'bold');
     doc.text('Narration:', margin, afterY);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT_NAME, 'normal');
     const narrLines = doc.splitTextToSize(v.narration.trim(), contentWidth - 70) as string[];
     doc.text(narrLines, margin + 72, afterY);
     afterY += narrLines.length * 12 + 8;
@@ -699,7 +702,7 @@ export function buildJournalVoucherPdf(v: JournalVoucherPdfData): jsPDF {
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.8);
   doc.line(pageWidth - margin - 150, sigY, pageWidth - margin, sigY);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(9);
   doc.text('Authorised Signatory', pageWidth - margin, sigY + 13, { align: 'right' });
 
@@ -728,13 +731,13 @@ export function buildInvoicePdf(inv: any): jsPDF {
 
   let y = 70;
   doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(10.5);
   doc.text(`Invoice No: ${inv.series ? inv.series + '/' : ''}${inv.voucher_no || inv.id}`, margin, y);
   doc.text(`Date: ${inv.voucher_date || ''}`, pageWidth - margin, y, { align: 'right' });
 
   y += 16;
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(9.5);
   doc.text(`Customer / Party: ${inv.account_name || 'Walk-in Customer'}`, margin, y);
   doc.text(`Mobile: ${inv.account_mobile || '—'}`, pageWidth - margin, y, { align: 'right' });
@@ -762,8 +765,8 @@ export function buildInvoicePdf(inv: any): jsPDF {
     startY: y,
     margin: { left: margin, right: margin },
     theme: 'grid',
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 7.5 },
-    styles: { fontSize: 7.5, cellPadding: 3.5 },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], font: PDF_FONT_NAME, fontSize: 7.5 },
+    styles: { font: PDF_FONT_NAME, fontSize: 7.5, cellPadding: 3.5 },
     columnStyles: {
       2: { halign: 'center' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' },
       6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' },
@@ -783,9 +786,9 @@ export function buildInvoicePdf(inv: any): jsPDF {
   doc.text(`Gross Amount:`, summaryX, y); doc.text(`INR ${Number(inv.gross_amount || net).toFixed(2)}`, pageWidth - margin, y, { align: 'right' }); y += 14;
   doc.text(`Discount:`, summaryX, y); doc.text(`INR ${Number(inv.discount_amount || 0).toFixed(2)}`, pageWidth - margin, y, { align: 'right' }); y += 14;
   doc.text(`GST Total:`, summaryX, y); doc.text(`INR ${gst.toFixed(2)}`, pageWidth - margin, y, { align: 'right' }); y += 14;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.text(`Grand Total:`, summaryX, y); doc.text(`INR ${net.toFixed(2)}`, pageWidth - margin, y, { align: 'right' }); y += 14;
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.text(`Paid Amount:`, summaryX, y); doc.text(`INR ${paid.toFixed(2)}`, pageWidth - margin, y, { align: 'right' }); y += 14;
   doc.text(`Outstanding (${status}):`, summaryX, y); doc.text(`INR ${out.toFixed(2)}`, pageWidth - margin, y, { align: 'right' });
 
@@ -863,6 +866,7 @@ export interface PurchaseVoucherPdfData {
 
 export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  registerRudraPdfFont(doc);
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 24;
@@ -895,11 +899,11 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   doc.addImage(RUDRA_LOGO_DARK_PNG, 'PNG', pageWidth - margin - pLogoW, 12, pLogoW, pLogoH);
 
   doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(8.5);
   doc.text(v.company_phone || '9328388666 / 9714388666', margin + 40, 26);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(15);
   doc.text(v.company_name || 'RUDRA SILVER ORNAMENTS', pageWidth / 2, 46, { align: 'center' });
 
@@ -914,10 +918,10 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   doc.rect(margin, boxY, contentWidth, boxH);
   doc.line(margin + leftBoxW, boxY, margin + leftBoxW, boxY + boxH);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(9);
   doc.text((v.supplier_name || '—').toUpperCase(), margin + 6, boxY + 13);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(8.5);
   let infoY = boxY + 26;
   if (v.supplier_city) {
@@ -928,15 +932,15 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
     doc.text(`Ph # ${v.supplier_phone}`, margin + 14, infoY);
   }
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(8.5);
   doc.text('Vou.No.:', margin + leftBoxW + 8, boxY + 15);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.text(String(v.voucher_no || ''), pageWidth - margin - 8, boxY + 15, { align: 'right' });
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.text('Date :', margin + leftBoxW + 8, boxY + 32);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.text(fmtDateSlash(v.voucher_date), pageWidth - margin - 8, boxY + 32, { align: 'right' });
 
   const items = Array.isArray(v.items) ? v.items : [];
@@ -1032,7 +1036,7 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
     margin: { left: margin, right: margin, top: 36, bottom: 52 },
     theme: 'grid',
     styles: {
-      font: 'helvetica',
+      font: PDF_FONT_NAME,
       fontSize: 7.5,
       cellPadding: 2.5,
       textColor: [0, 0, 0],
@@ -1067,7 +1071,7 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   const afterY = ((doc as any).lastAutoTable?.finalY || boxY + boxH + 60) + 12;
 
   // Cr. / Dr. / Nil indicators right below Silver and Amount columns
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(0, 0, 0);
   const silverLabel = Math.abs(closeSilver) < 0.001 ? 'Nil' : closeSilver < 0 ? 'Cr.' : 'Dr.';
@@ -1076,7 +1080,7 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   doc.text(amtLabel, margin + contentWidth - 4, afterY, { align: 'right' });
 
   if (v.narration && v.narration.trim()) {
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT_NAME, 'normal');
     doc.setFontSize(8);
     doc.text(`Narration: ${v.narration.trim()}`, margin, afterY + 14);
   }
@@ -1085,7 +1089,7 @@ export function buildPurchaseVoucherPdf(v: PurchaseVoucherPdfData): jsPDF {
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT_NAME, 'normal');
     doc.setFontSize(8);
     doc.setTextColor(0, 0, 0);
     doc.text(`Page ${p} Of ${totalPages}`, pageWidth - margin, afterY + 26, { align: 'right' });

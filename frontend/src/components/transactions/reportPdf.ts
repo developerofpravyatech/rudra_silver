@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { showErrorAlert } from '../../utils/alert';
 import { sharePdfViaGatewayIfConnected } from '../../utils/reportPdf';
 import { drawRudraPdfHeader } from '../../utils/rudraLogo';
+import { PDF_FONT_NAME } from '../../utils/pdfFonts';
 
 export interface ReportColumnDef {
     header: string;
@@ -45,13 +46,13 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
 
     // 2. Report Title & Generation Metadata
     let currentY = 62;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT_NAME, 'bold');
     doc.setFontSize(13);
     doc.setTextColor(15, 23, 42);
     doc.text(options.title.toUpperCase(), marginLeft, currentY);
 
     const genDateStr = `Generated on: ${new Date().toLocaleString('en-IN')}`;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT_NAME, 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
     doc.text(genDateStr, pageWidth - marginRight, currentY, { align: 'right' });
@@ -66,7 +67,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
             .join('   |   ');
 
         if (filterText) {
-            doc.setFont('helvetica', 'italic');
+            doc.setFont(PDF_FONT_NAME, 'italic');
             doc.setFontSize(8);
             doc.setTextColor(71, 85, 105);
             doc.text(`Active Filters:  ${filterText}`, marginLeft, currentY);
@@ -109,7 +110,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
         showFoot: 'lastPage',
         theme: 'grid',
         styles: {
-            font: 'helvetica',
+            font: PDF_FONT_NAME,
             fontSize: 7.5,
             cellPadding: { top: 3.5, right: 3.5, bottom: 3.5, left: 3.5 },
             overflow: 'linebreak',
@@ -140,10 +141,10 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
                 doc.setFillColor(15, 23, 42);
                 doc.rect(0, 0, pageWidth, 28, 'F');
                 doc.setTextColor(255, 255, 255);
-                doc.setFont('helvetica', 'bold');
+                doc.setFont(PDF_FONT_NAME, 'bold');
                 doc.setFontSize(9);
                 doc.text(`RUDRA SILVER ERP – ${options.title.toUpperCase()}`, marginLeft, 18);
-                doc.setFont('helvetica', 'normal');
+                doc.setFont(PDF_FONT_NAME, 'normal');
                 doc.setFontSize(7.5);
                 doc.setTextColor(203, 213, 225);
                 doc.text(genDateStr, pageWidth - marginRight, 18, { align: 'right' });
@@ -152,7 +153,7 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
             // Running footer on every page
             const totalPages = (doc as any).internal.getNumberOfPages();
             const pageStr = `Page ${data.pageNumber} of ${totalPages}`;
-            doc.setFont('helvetica', 'normal');
+            doc.setFont(PDF_FONT_NAME, 'normal');
             doc.setFontSize(7.5);
             doc.setTextColor(148, 163, 184);
             doc.text(
