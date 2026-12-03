@@ -254,6 +254,8 @@ $router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class
     $router->delete('/api/v1/vouchers/{id}', [VoucherController::class, 'deleteVoucher']);
     $router->get('/api/voucher/previous', [VoucherController::class, 'fetchPreviousVoucher']);
     $router->get('/api/voucher/next', [VoucherController::class, 'fetchNextVoucher']);
+    $router->get('/api/v1/vouchers/previous', [VoucherController::class, 'fetchPreviousVoucher']);
+    $router->get('/api/v1/vouchers/next', [VoucherController::class, 'fetchNextVoucher']);
     $router->get('/api/v1/vouchers/search', [VoucherController::class, 'searchVouchers']);
 
     // -------------------------------------------------------------

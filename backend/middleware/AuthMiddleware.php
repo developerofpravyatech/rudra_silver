@@ -12,6 +12,8 @@ class AuthMiddleware {
         $headers = '';
         if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
             $headers = trim($_SERVER['HTTP_AUTHORIZATION']);
+        } elseif (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            $headers = trim($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
         } elseif (isset($_SERVER['Authorization'])) {
             $headers = trim($_SERVER['Authorization']);
         } elseif (function_exists('apache_request_headers')) {

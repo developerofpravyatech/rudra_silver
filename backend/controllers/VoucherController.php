@@ -155,4 +155,72 @@ class VoucherController {
             \Helpers\Response::error($e->getMessage(), 500);
         }
     }
+
+    public static function updateVoucher(int $id): void {
+        $existing = \Models\Voucher::getById($id);
+        if (!$existing) {
+            \Helpers\Response::error('Voucher not found', 404);
+        }
+        $body = Validator::getJsonBody();
+        if (empty($body['account_id']) && !empty($existing['account_id'])) {
+            $body['account_id'] = $existing['account_id'];
+        }
+        try {
+            \Models\Voucher::updateVoucher($id, $body);
+            $updated = \Models\Voucher::getById($id);
+            \Helpers\Response::json($updated ?: ['success' => true]);
+        } catch (\Throwable $e) {
+            \Helpers\Response::error($e->getMessage(), 500);
+        }
+    }
+
+    public static function fetchPreviousVoucher(): void {
+        $id = (int)($_GET['id'] ?? 0);
+        $db = \Config\Database::getConnection();
+        if ($id > 0) {
+            $stmt = $db->prepare("SELECT id FROM vouchers WHERE id < :id AND deleted_at IS NULL ORDER BY id DESC LIMIT 1");
+            $stmt->execute(['id' => $id]);
+        } else {
+            $stmt = $db->query("SELECT id FROM vouchers WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 1");
+        }
+        $prevId = $stmt->fetchColumn();
+        if (!$prevId) {
+            \Helpers\Response::json(null);
+        }
+        \Helpers\Response::json(\Models\Voucher::getById((int)$prevId));
+    }
+
+    public static function fetchNextVoucher(): void {
+        $id = (int)($_GET['id'] ?? 0);
+        $db = \Config\Database::getConnection();
+        $stmt = $db->prepare("SELECT id FROM vouchers WHERE id > :id AND deleted_at IS NULL ORDER BY id ASC LIMIT 1");
+        $stmt->execute(['id' => $id]);
+        $nextId = $stmt->fetchColumn();
+        if (!$nextId) {
+            \Helpers\Response::json(null);
+        }
+        \Helpers\Response::json(\Models\Voucher::getById((int)$nextId));
+    }
+
+    public static function searchVouchers(): void {
+        $query = trim((string)($_GET['query'] ?? $_GET['search'] ?? ''));
+        $db = \Config\Database::getConnection();
+        $sql = "
+            SELECT v.id, v.voucher_no, v.series, v.voucher_type, v.voucher_date,
+                   v.net_amount, v.payment_status, a.name AS account_name, a.mobile AS account_mobile
+            FROM vouchers v
+            LEFT JOIN accounts a ON a.id = v.account_id
+            WHERE v.deleted_at IS NULL
+        ";
+        $params = [];
+        if ($query !== '') {
+            $sql .= " AND (CAST(v.voucher_no AS CHAR) LIKE :q1 OR COALESCE(v.series, '') LIKE :q2 OR COALESCE(a.name, '') LIKE :q3 OR COALESCE(a.mobile, '') LIKE :q4 OR COALESCE(v.narration, '') LIKE :q5)";
+            $like = '%' . $query . '%';
+            $params = ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like, 'q5' => $like];
+        }
+        $sql .= " ORDER BY v.voucher_date DESC, v.id DESC LIMIT 50";
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        \Helpers\Response::json($stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
 }

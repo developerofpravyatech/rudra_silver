@@ -35,7 +35,7 @@ class DashboardController {
             $totalInvoices = $vSaleCnt + $srSaleCnt;
 
             // 3. Silver Bullion available weight (g)
-            $bullionWt = (float)$db->query("SELECT COALESCE(SUM(COALESCE(silver_cr, fine_cr, 0)) - SUM(COALESCE(silver_dr, fine_dr, 0)), 0) FROM silver_bullion")->fetchColumn();
+            $bullionWt = (float)$db->query("SELECT COALESCE(SUM(COALESCE(fine_cr, 0)) - SUM(COALESCE(fine_dr, 0)), 0) FROM silver_bullion")->fetchColumn();
 
             // 4. Today's sales (for pct/overview)
             $stmt = $db->prepare("SELECT COALESCE(SUM(net_amount),0) AS total, COUNT(id) AS cnt FROM vouchers WHERE voucher_type='SALE' AND deleted_at IS NULL AND voucher_date=:d");
@@ -261,7 +261,7 @@ class DashboardController {
     public static function getStockStatusSummary(): void {
         $db = \Config\Database::getConnection();
         try {
-            $stmt = $db->query("SELECT COUNT(*) AS total_items, COALESCE(SUM(pcs),0) AS total_pcs, COALESCE(SUM(gross_weight),0) AS total_gross, COALESCE(SUM(net_weight),0) AS total_net, COALESCE(SUM(silver_fine),0) AS total_silver_fine, COALESCE(SUM(total),0) AS total_amount, COALESCE(SUM(gold_fine),0) AS total_gold_fine FROM stock_status");
+            $stmt = $db->query("SELECT COUNT(*) AS total_items, COALESCE(SUM(pc),0) AS total_pcs, COALESCE(SUM(gross_weight),0) AS total_gross, COALESCE(SUM(net_weight),0) AS total_net, COALESCE(SUM(silver_fine),0) AS total_silver_fine, COALESCE(SUM(total),0) AS total_amount, COALESCE(SUM(gold_fine),0) AS total_gold_fine FROM stock_status");
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             Response::json($row);
         } catch (\Exception $e) {

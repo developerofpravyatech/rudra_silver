@@ -14,12 +14,23 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
-// Register PSR-4 Style Autoloader for Backend Namespaces
+// Register PSR-4 Style Autoloader for Backend Namespaces (Linux case-sensitive safe)
 spl_autoload_register(function (string $class) {
     $baseDir = __DIR__ . '/';
-    $file = $baseDir . str_replace('\\', '/', $class) . '.php';
-    if (file_exists($file)) {
-        require_once $file;
+    $parts = explode('\\', $class);
+    $exactFile = $baseDir . implode('/', $parts) . '.php';
+    if (file_exists($exactFile)) {
+        require_once $exactFile;
+        return;
+    }
+    if (count($parts) > 1) {
+        for ($i = 0; $i < count($parts) - 1; $i++) {
+            $parts[$i] = strtolower($parts[$i]);
+        }
+        $lowerDirFile = $baseDir . implode('/', $parts) . '.php';
+        if (file_exists($lowerDirFile)) {
+            require_once $lowerDirFile;
+        }
     }
 });
 
