@@ -81,7 +81,7 @@ const toText = (value: unknown): string => {
 };
 
 const formatCurrency = (value: number): string => {
-  return `â‚¹${value.toLocaleString('en-IN', {
+  return `₹${value.toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -660,9 +660,9 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
                 <th className="p-3">Date</th>
                 <th className="p-3 text-center">Type</th>
                 <th className="p-3 text-center">Items</th>
-                <th className="p-3 text-right">Taxable (â‚¹)</th>
-                <th className="p-3 text-right">GST (â‚¹)</th>
-                <th className="p-3 text-right">Net Total (â‚¹)</th>
+                <th className="p-3 text-right">Taxable (₹)</th>
+                <th className="p-3 text-right">GST (₹)</th>
+                <th className="p-3 text-right">Net Total (₹)</th>
                 <th className="p-3 text-center">Actions</th>
               </tr>
             </thead>
@@ -789,7 +789,7 @@ export const InvoiceHistoryPage: React.FC<InvoiceHistoryPageProps> = ({
                 {totalRecords === 0
                   ? 0
                   : (page - 1) * pageSize + 1}
-                Ã¢â‚¬â€œ
+                {'–'}
                 {Math.min(page * pageSize, totalRecords)}
               </strong>{' '}
               of <strong>{totalRecords}</strong> records

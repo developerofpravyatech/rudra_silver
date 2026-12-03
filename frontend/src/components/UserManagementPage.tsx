@@ -273,7 +273,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     if (clean.length === 10) {
       return `+91 ${clean.slice(0, 5)} ${clean.slice(5)}`;
     }
-    return m || 'â€”';
+    return m || '—';
   };
 
   return (
@@ -452,7 +452,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                           month: '2-digit',
                           year: 'numeric',
                         })
-                      : 'â€”';
+                      : '—';
 
                     return (
                       <tr
@@ -949,7 +949,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                   <span className="font-mono text-slate-800 dark:text-slate-200 mt-0.5 block">
                     {selectedUser.created_at
                       ? new Date(selectedUser.created_at).toLocaleDateString('en-GB')
-                      : 'â€”'}
+                      : '—'}
                   </span>
                 </div>
               </div>
