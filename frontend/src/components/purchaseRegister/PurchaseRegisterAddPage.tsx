@@ -18,6 +18,7 @@ import {
   createPurchaseRegister,
   fetchPurchaseRegisterFilterOptions,
   fetchItemsApi,
+  fetchItemCategoriesApi,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alert';
 import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
@@ -56,6 +57,8 @@ export const PurchaseRegisterAddPage: React.FC<PurchaseRegisterAddPageProps> = (
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [itemNames, setItemNames] = useState<string[]>([]);
+  const [categoryNames, setCategoryNames] = useState<string[]>([]);
+  const [itemCategoryByName, setItemCategoryByName] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -187,10 +190,9 @@ export const PurchaseRegisterAddPage: React.FC<PurchaseRegisterAddPageProps> = (
   };
 
   const inputClass = (field: string) =>
-    `w-full px-3 py-2 text-xs rounded-xl border bg-white text-slate-900 focus:outline-hidden focus:ring-2 transition ${
-      formErrors[field]
-        ? 'border-rose-500 focus:ring-rose-200'
-        : 'border-slate-300 focus:border-blue-600 focus:ring-blue-100'
+    `w-full px-3 py-2 text-xs rounded-xl border bg-white text-slate-900 focus:outline-hidden focus:ring-2 transition ${formErrors[field]
+      ? 'border-rose-500 focus:ring-rose-200'
+      : 'border-slate-300 focus:border-blue-600 focus:ring-blue-100'
     }`;
 
   useEffect(() => {
@@ -198,10 +200,33 @@ export const PurchaseRegisterAddPage: React.FC<PurchaseRegisterAddPageProps> = (
     fetchItemsApi({ limit: 1000 })
       .then((res: any) => {
         if (!active) return;
-        const names = Array.from(new Set((res?.items || []).map((i: any) => i?.name).filter(Boolean)));
-        setItemNames(names as string[]);
+        const names: string[] = [];
+        const categoryMap: Record<string, string> = {};
+        for (const item of res?.items || []) {
+          const name = String(item?.name || '').trim();
+          if (!name) continue;
+          names.push(name);
+          const categoryName = String(item?.category_name || '').trim();
+          if (categoryName && !categoryMap[name]) categoryMap[name] = categoryName;
+        }
+        setItemNames(Array.from(new Set(names)));
+        setItemCategoryByName(categoryMap);
       })
-      .catch(() => {});
+      .catch(() => { });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchItemCategoriesApi()
+      .then((categories) => {
+        if (!active) return;
+        const names = categories
+          .map((c) => String(c?.name || '').trim())
+          .filter(Boolean);
+        setCategoryNames(Array.from(new Set(names)));
+      })
+      .catch(() => { });
     return () => { active = false; };
   }, []);
 
@@ -328,7 +353,11 @@ export const PurchaseRegisterAddPage: React.FC<PurchaseRegisterAddPageProps> = (
                 <SearchableItemDropdown
                   value={formData.particular || ''}
                   items={itemNames}
-                  onChange={(val) => handleFieldChange('particular', val)}
+                  onChange={(val) => {
+                    handleFieldChange('particular', val);
+                    const mappedCategory = itemCategoryByName[val];
+                    if (mappedCategory) handleFieldChange('category', mappedCategory);
+                  }}
                   onBlur={() => handleBlur('particular')}
                   className={inputClass('particular')}
                   placeholder="e.g. KANDORA"
@@ -481,12 +510,12 @@ export const PurchaseRegisterAddPage: React.FC<PurchaseRegisterAddPageProps> = (
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Category</label>
-                <input
-                  type="text"
-                  name="category"
+                <SearchableItemDropdown
                   value={formData.category || ''}
-                  onChange={(e) => handleFieldChange('category', e.target.value)}
+                  items={categoryNames}
+                  onChange={(val) => handleFieldChange('category', val)}
                   className={inputClass('category')}
+                  placeholder="Select category"
                 />
               </div>
 

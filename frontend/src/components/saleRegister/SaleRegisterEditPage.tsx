@@ -19,6 +19,7 @@ import {
   updateSaleRegister,
   fetchSaleRegisterFilterOptions,
   fetchItemsApi,
+  fetchItemCategoriesApi,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alert';
 import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
@@ -58,6 +59,8 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [itemNames, setItemNames] = useState<string[]>([]);
+  const [categoryNames, setCategoryNames] = useState<string[]>([]);
+  const [itemCategoryByName, setItemCategoryByName] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState<Partial<SaleRegisterRecord>>({});
@@ -175,8 +178,31 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
     fetchItemsApi({ limit: 1000 })
       .then((res: any) => {
         if (!active) return;
-        const names = Array.from(new Set((res?.items || []).map((i: any) => i?.name).filter(Boolean)));
-        setItemNames(names as string[]);
+        const names: string[] = [];
+        const categoryMap: Record<string, string> = {};
+        for (const item of res?.items || []) {
+          const name = String(item?.name || '').trim();
+          if (!name) continue;
+          names.push(name);
+          const categoryName = String(item?.category_name || '').trim();
+          if (categoryName && !categoryMap[name]) categoryMap[name] = categoryName;
+        }
+        setItemNames(Array.from(new Set(names)));
+        setItemCategoryByName(categoryMap);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchItemCategoriesApi()
+      .then((categories) => {
+        if (!active) return;
+        const names = categories
+          .map((c) => String(c?.name || '').trim())
+          .filter(Boolean);
+        setCategoryNames(Array.from(new Set(names)));
       })
       .catch(() => {});
     return () => { active = false; };
@@ -323,7 +349,11 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
                 <SearchableItemDropdown
                   value={formData.item_name || ''}
                   items={itemNames}
-                  onChange={(val) => handleFieldChange('item_name', val)}
+                  onChange={(val) => {
+                    handleFieldChange('item_name', val);
+                    const mappedCategory = itemCategoryByName[val];
+                    if (mappedCategory) handleFieldChange('category', mappedCategory);
+                  }}
                   onBlur={() => handleBlur('item_name')}
                   className={inputClass('item_name')}
                   placeholder="e.g. Gold Ring"
@@ -440,12 +470,12 @@ export const SaleRegisterEditPage: React.FC<SaleRegisterEditPageProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Category</label>
-                <input
-                  type="text"
-                  name="category"
+                <SearchableItemDropdown
                   value={formData.category || ''}
-                  onChange={(e) => handleFieldChange('category', e.target.value)}
+                  items={categoryNames}
+                  onChange={(val) => handleFieldChange('category', val)}
                   className={inputClass('category')}
+                  placeholder="Select category"
                 />
               </div>
               <div>
