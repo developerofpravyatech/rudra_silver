@@ -7,7 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost/Rudra-silver/backend',
+        target: 'http://localhost/rudra_silver/rudra_silver/backend',
         changeOrigin: true
       }
     }

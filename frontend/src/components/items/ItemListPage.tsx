@@ -40,6 +40,7 @@ import {
   fetchAllItemsForExportApi,
 } from '../../services/api';
 import { ItemViewModal } from './ItemViewModal';
+import { downloadReportPdf } from '../../utils/reportPdf';
 
 interface ItemListPageProps {
   onBackToDashboard?: () => void;
@@ -440,8 +441,89 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
   };
 
   const handleExportPDF = async () => {
-    // Window print styled for PDF download
-    window.print();
+    setExporting(true);
+    try {
+      const allData = await fetchAllItemsForExportApi({
+        search: appliedSearch || undefined,
+        name: appliedName || undefined,
+        code: appliedCode || undefined,
+        group_name: selectedGroup !== 'all' ? selectedGroup : undefined,
+        category_id: selectedCategory !== 'all' ? selectedCategory : undefined,
+        is_active: selectedStatus !== 'all' ? selectedStatus : undefined,
+        stock_method: selectedStockMethod !== 'all' ? selectedStockMethod : undefined,
+        labour_type: selectedLabourType !== 'all' ? selectedLabourType : undefined,
+        sort_by: sortBy,
+        sort_order: sortOrder,
+      });
+
+      if (!allData || allData.length === 0) {
+        showToast('error', 'No records to export.');
+        return;
+      }
+
+      const labourTypeLabels: Record<string, string> = {
+        PER_GRAM_NET: 'Per Gm Net',
+        PER_GRAM_GROSS: 'Per Gm Gross',
+        PER_PIECE: 'Per Piece',
+        PERCENTAGE: 'Percentage',
+      };
+      const selectedCategoryName =
+        selectedCategory !== 'all'
+          ? filterOptions.categories.find((c) => String(c.id) === String(selectedCategory))?.name || selectedCategory
+          : 'All';
+
+      const today = new Date().toISOString().split('T')[0];
+      await downloadReportPdf({
+        title: 'Item Master List',
+        subtitle: 'Rudra Silver Jewellery ERP',
+        filename: `Item_List_${today}.pdf`,
+        filters: [
+          { label: 'Search', value: appliedSearch || 'All' },
+          { label: 'Name', value: appliedName || 'All' },
+          { label: 'Code', value: appliedCode || 'All' },
+          { label: 'Group', value: selectedGroup === 'all' ? 'All' : selectedGroup },
+          { label: 'Category', value: selectedCategoryName },
+          { label: 'Status', value: selectedStatus === 'all' ? 'All' : selectedStatus === '1' ? 'Active' : 'Inactive' },
+          { label: 'Stock Method', value: selectedStockMethod === 'all' ? 'All' : selectedStockMethod },
+          { label: 'Labour Type', value: selectedLabourType === 'all' ? 'All' : labourTypeLabels[selectedLabourType] || selectedLabourType },
+          { label: 'Total Records', value: String(allData.length) },
+        ],
+        columns: [
+          { header: 'Sr.', dataKey: 'sr', align: 'center', width: 30 },
+          { header: 'Item Name', dataKey: 'name', align: 'left', width: 115 },
+          { header: 'Code', dataKey: 'code', align: 'left', width: 65 },
+          { header: 'Group', dataKey: 'group_name', align: 'left', width: 70 },
+          { header: 'Category', dataKey: 'category_name', align: 'left', width: 70 },
+          { header: 'Tunch (%)', dataKey: 'tunch', align: 'right', width: 38 },
+          { header: 'Wastage (%)', dataKey: 'wastage', align: 'right', width: 45 },
+          { header: 'Labour Rate', dataKey: 'labour_rate', align: 'right', width: 52 },
+          { header: 'Labour Type', dataKey: 'labour_type', align: 'left', width: 62 },
+          { header: 'Stock Method', dataKey: 'stock_method', align: 'left', width: 65 },
+          { header: 'Status', dataKey: 'status', align: 'center', width: 42 },
+          { header: 'HSN', dataKey: 'hsn_code', align: 'left', width: 50 },
+          { header: 'Default Item', dataKey: 'default_item', align: 'left', width: 70 },
+        ],
+        data: allData.map((item, idx) => ({
+          sr: idx + 1,
+          name: item.name || '—',
+          code: item.code || '—',
+          group_name: item.group_name || '—',
+          category_name: (item as any).category_name || '—',
+          tunch: formatNumber(item.tunch, 2),
+          wastage: formatNumber(item.default_wastage, 2),
+          labour_rate: formatNumber(item.default_labour_rate, 2),
+          labour_type: labourTypeLabels[item.labour_type] || item.labour_type || '—',
+          stock_method: item.stock_method || '—',
+          status: item.is_active ? 'Active' : 'Inactive',
+          hsn_code: item.hsn_code || '—',
+          default_item: item.default_item || '—',
+        })),
+      });
+    } catch (err: any) {
+      showToast('error', err.message || 'PDF export failed');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Sort indicator helper

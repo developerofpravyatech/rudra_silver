@@ -813,30 +813,47 @@ export async function checkItemCodeDuplicateApi(code: string, excludeId?: number
 }
 
 export async function fetchAllItemsForExportApi(params: ItemFilterParams = {}): Promise<ItemRecord[]> {
-  const qs = new URLSearchParams();
-  if (params.search) qs.set('search', params.search);
-  if (params.name) qs.set('name', params.name);
-  if (params.code) qs.set('code', params.code);
-  if (params.hsn_code) qs.set('hsn_code', params.hsn_code);
-  if (params.group_name && params.group_name !== 'all') qs.set('group_name', params.group_name);
-  if (params.category_id && params.category_id !== 'all') qs.set('category_id', String(params.category_id));
-  if (params.is_active !== undefined && params.is_active !== 'all') qs.set('is_active', String(params.is_active));
-  if (params.stock_method && params.stock_method !== 'all') qs.set('stock_method', params.stock_method);
-  if (params.labour_type && params.labour_type !== 'all') qs.set('labour_type', params.labour_type);
-  if (params.sort_by) qs.set('sort_by', params.sort_by);
-  if (params.sort_order) qs.set('sort_order', params.sort_order);
-  qs.set('page', '1');
-  qs.set('limit', '1000');
+  const buildParams = (page: number): URLSearchParams => {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.name) qs.set('name', params.name);
+    if (params.code) qs.set('code', params.code);
+    if (params.hsn_code) qs.set('hsn_code', params.hsn_code);
+    if (params.group_name && params.group_name !== 'all') qs.set('group_name', params.group_name);
+    if (params.category_id && params.category_id !== 'all') qs.set('category_id', String(params.category_id));
+    if (params.is_active !== undefined && params.is_active !== 'all') qs.set('is_active', String(params.is_active));
+    if (params.stock_method && params.stock_method !== 'all') qs.set('stock_method', params.stock_method);
+    if (params.labour_type && params.labour_type !== 'all') qs.set('labour_type', params.labour_type);
+    if (params.sort_by) qs.set('sort_by', params.sort_by);
+    if (params.sort_order) qs.set('sort_order', params.sort_order);
+    qs.set('page', String(page));
+    qs.set('limit', '500');
+    return qs;
+  };
 
-  const res = await fetch(`${API_BASE}/items?${qs.toString()}`, {
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || err.message || 'Failed to fetch items for export.');
+  // Page through the API so exports contain every matching record.
+  const pageSize = 500;
+  let page = 1;
+  const allItems: ItemRecord[] = [];
+
+  while (true) {
+    const res = await fetch(`${API_BASE}/items?${buildParams(page).toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || 'Failed to fetch items for export.');
+    }
+    const data = await res.json();
+    const items: ItemRecord[] = data.items || [];
+    allItems.push(...items);
+
+    const totalPages = Number(data.total_pages ?? 0);
+    if (items.length < pageSize || (totalPages > 0 && page >= totalPages)) break;
+    page += 1;
   }
-  const data = await res.json();
-  return data.items || [];
+
+  return allItems;
 }
 
 // -------------------------------------------------------------

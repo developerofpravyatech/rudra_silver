@@ -26,7 +26,8 @@ class ItemController {
             ];
 
             $page = max(1, (int)($_GET['page'] ?? 1));
-            $limit = min(100, max(1, (int)($_GET['limit'] ?? 10)));
+            // Allow large page sizes so CSV/Excel/PDF exports are not truncated.
+            $limit = min(1000, max(1, (int)($_GET['limit'] ?? 10)));
 
             $result = Item::paginate($filters, $page, $limit);
             Response::json($result);

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Trash2,
@@ -66,7 +67,7 @@ const createBlankRow = (type: 'Dr' | 'Cr' = 'Dr'): ReceiptRow => ({
   narration: '',
 });
 
-// Searchable Party / Ledger Dropdown
+// Searchable Party / Ledger Dropdown (portal-based so table overflow never clips it)
 const SearchablePartySelect: React.FC<{
   value: number;
   options: LedgerOption[];
@@ -75,19 +76,58 @@ const SearchablePartySelect: React.FC<{
 }> = ({ value, options, onChange, hasError }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
 
   const selected = options.find((o) => o.id === value);
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+  const computePos = useCallback(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(340, vw - 16);
+    const left = Math.max(8, Math.min(r.left, vw - width - 8));
+    const spaceBelow = vh - r.bottom - 8;
+    const spaceAbove = r.top - 8;
+    const placeBelow = spaceBelow >= 240 || spaceBelow >= spaceAbove;
+    const available = Math.max(80, placeBelow ? spaceBelow : spaceAbove);
+    const maxHeight = Math.min(320, available);
+    setPos(placeBelow
+      ? { left, top: r.bottom + 6, width, maxHeight }
+      : { left, bottom: vh - r.top + 6, width, maxHeight });
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (containerRef.current?.contains(t)) return;
+      if (popupRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (popupRef.current && e.target instanceof Node && popupRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    if (!open) { computePos(); setQuery(''); }
+    setOpen((prev) => !prev);
+  };
 
   const filtered = options.filter((o) => {
     if (!query.trim()) return true;
@@ -104,11 +144,10 @@ const SearchablePartySelect: React.FC<{
   return (
     <div ref={containerRef} className="relative w-full">
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => {
-          setOpen((prev) => !prev);
-          setQuery('');
-        }}
+        onClick={toggle}
+        aria-expanded={open}
         className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${hasError
             ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/20'
             : 'border-slate-200 dark:border-white/10 hover:border-amber-400'
@@ -117,12 +156,16 @@ const SearchablePartySelect: React.FC<{
         <span className="truncate font-medium">
           {selected ? selected.ledger_name : '-- Select Party / Account --'}
         </span>
-        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 ml-1 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
-      {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 w-72 sm:w-80 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden">
-          <div className="p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
+      {open && pos && createPortal(
+        <div
+          ref={popupRef}
+          style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
+          className="z-[9999] flex flex-col bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-2xl overflow-hidden"
+        >
+          <div className="shrink-0 p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
             <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input
               type="text"
@@ -138,7 +181,7 @@ const SearchablePartySelect: React.FC<{
               </button>
             )}
           </div>
-          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
             {filtered.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-400">No matching accounts found</div>
             ) : (
@@ -169,7 +212,8 @@ const SearchablePartySelect: React.FC<{
               ))
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
