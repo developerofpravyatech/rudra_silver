@@ -51,6 +51,7 @@ function registerRoutes(Router $router): void {
     $router->post('/api/v1/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPasswordWithToken']);
 
+    
     // Also support /api/auth alias
     $router->post('/api/auth/register', [AuthController::class, 'register']);
     $router->post('/api/auth/login', [AuthController::class, 'login']);
