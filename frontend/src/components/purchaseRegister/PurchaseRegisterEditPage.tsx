@@ -13,6 +13,7 @@ import {
 import {
   PurchaseRegisterRecord,
   PurchaseRegisterFilterOptions,
+  PurityStampOption,
 } from '../../types';
 import {
   fetchPurchaseRegisterById,
@@ -20,6 +21,8 @@ import {
   fetchPurchaseRegisterFilterOptions,
   fetchItemsApi,
   fetchItemCategoriesApi,
+  fetchItemPurityStampsApi,
+  fetchVoucherBranches,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alert';
 import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
@@ -63,6 +66,8 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [itemNames, setItemNames] = useState<string[]>([]);
+  const [stampOptions, setStampOptions] = useState<PurityStampOption[]>([]);
+  const [branchOptions, setBranchOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [categoryNames, setCategoryNames] = useState<string[]>([]);
   const [itemCategoryByName, setItemCategoryByName] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
@@ -73,6 +78,28 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
     fetchPurchaseRegisterFilterOptions()
       .then((opts) => setFilterOptions(opts))
       .catch((err) => console.error('Failed to load filter options:', err));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchItemPurityStampsApi()
+      .then((opts) => {
+        if (!active) return;
+        setStampOptions(opts);
+      })
+      .catch(() => { });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchVoucherBranches()
+      .then((rows) => {
+        if (!active) return;
+        setBranchOptions(rows.map((b) => ({ id: b.id, name: b.name })));
+      })
+      .catch(() => { });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -315,20 +342,14 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Party Name <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="party_name"
-                  list="purchase-edit-party-list"
+                <SearchableItemDropdown
                   value={formData.party_name || ''}
-                  onChange={(e) => handleFieldChange('party_name', e.target.value)}
+                  items={filterOptions.parties}
+                  onChange={(val) => handleFieldChange('party_name', val)}
                   onBlur={() => handleBlur('party_name')}
                   className={inputClass('party_name')}
+                  placeholder="Enter or select party"
                 />
-                <datalist id="purchase-edit-party-list">
-                  {filterOptions.parties.map((p) => (
-                    <option key={p} value={p} />
-                  ))}
-                </datalist>
                 {formErrors.party_name && (
                   <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.party_name}</p>
                 )}
@@ -336,7 +357,7 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Particular <span className="text-rose-500">*</span>
+                  Item Name * <span className="text-rose-500">*</span>
                 </label>
                 <SearchableItemDropdown
                   value={formData.particular || ''}
@@ -357,13 +378,18 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Voucher Type</label>
-                <input
-                  type="text"
+                <select
                   name="voucher_type"
-                  value={formData.voucher_type || ''}
+                  value={formData.voucher_type || 'PURCHASE'}
                   onChange={(e) => handleFieldChange('voucher_type', e.target.value)}
                   className={inputClass('voucher_type')}
-                />
+                >
+                  <option value="PURCHASE">PURCHASE</option>
+                  <option value="PURCHASE RETURN">PURCHASE RETURN</option>
+                  {filterOptions.voucher_types.map((v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -385,24 +411,32 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Account Group</label>
-                <input
-                  type="text"
+                <select
                   name="account_group"
                   value={formData.account_group || ''}
                   onChange={(e) => handleFieldChange('account_group', e.target.value)}
                   className={inputClass('account_group')}
-                />
+                >
+                  <option value="">Select Account Group</option>
+                  {filterOptions.account_groups.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Branch</label>
-                <input
-                  type="text"
+                <select
                   name="branch_name"
                   value={formData.branch_name || ''}
                   onChange={(e) => handleFieldChange('branch_name', e.target.value)}
                   className={inputClass('branch_name')}
-                />
+                >
+                  <option value="">Select Branch</option>
+                  {branchOptions.map((b) => (
+                    <option key={b.id} value={b.name}>{b.name}</option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>
@@ -417,13 +451,17 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Item Group</label>
-                <input
-                  type="text"
+                <select
                   name="item_group"
                   value={formData.item_group || ''}
                   onChange={(e) => handleFieldChange('item_group', e.target.value)}
                   className={inputClass('item_group')}
-                />
+                >
+                  <option value="">Select Item Group</option>
+                  {filterOptions.item_groups.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Item Code</label>
@@ -437,12 +475,12 @@ export const PurchaseRegisterEditPage: React.FC<PurchaseRegisterEditPageProps> =
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Stamp</label>
-                <input
-                  type="text"
-                  name="stamp"
+                <SearchableItemDropdown
                   value={formData.stamp || ''}
-                  onChange={(e) => handleFieldChange('stamp', e.target.value)}
+                  items={stampOptions.map((s) => s.name).filter(Boolean)}
+                  onChange={(val) => handleFieldChange('stamp', val)}
                   className={inputClass('stamp')}
+                  placeholder="Select stamp"
                 />
               </div>
               <div>

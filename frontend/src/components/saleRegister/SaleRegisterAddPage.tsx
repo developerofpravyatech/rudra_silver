@@ -13,12 +13,15 @@ import {
 import {
   SaleRegisterRecord,
   SaleRegisterFilterOptions,
+  PurityStampOption,
 } from '../../types';
 import {
   createSaleRegister,
   fetchSaleRegisterFilterOptions,
   fetchItemsApi,
   fetchItemCategoriesApi,
+  fetchItemPurityStampsApi,
+  fetchVoucherBranches,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alert';
 import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
@@ -53,6 +56,8 @@ export const SaleRegisterAddPage: React.FC<SaleRegisterAddPageProps> = ({
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [itemNames, setItemNames] = useState<string[]>([]);
+  const [stampOptions, setStampOptions] = useState<PurityStampOption[]>([]);
+  const [branchOptions, setBranchOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [categoryNames, setCategoryNames] = useState<string[]>([]);
   const [itemCategoryByName, setItemCategoryByName] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
@@ -104,6 +109,28 @@ export const SaleRegisterAddPage: React.FC<SaleRegisterAddPageProps> = ({
     fetchSaleRegisterFilterOptions()
       .then((opts) => setFilterOptions(opts))
       .catch((err) => console.error('Failed to load filter options:', err));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchItemPurityStampsApi()
+      .then((opts) => {
+        if (!active) return;
+        setStampOptions(opts);
+      })
+      .catch(() => { });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchVoucherBranches()
+      .then((rows) => {
+        if (!active) return;
+        setBranchOptions(rows.map((b) => ({ id: b.id, name: b.name })));
+      })
+      .catch(() => { });
+    return () => { active = false; };
   }, []);
 
   const handleFieldChange = (field: keyof SaleRegisterRecord, value: any) => {
@@ -325,19 +352,14 @@ export const SaleRegisterAddPage: React.FC<SaleRegisterAddPageProps> = ({
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Party Name <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  name="party_name"
-                  list="sale-party-list"
+                <SearchableItemDropdown
                   value={formData.party_name || ''}
-                  onChange={(e) => handleFieldChange('party_name', e.target.value)}
+                  items={filterOptions.parties}
+                  onChange={(val) => handleFieldChange('party_name', val)}
                   onBlur={() => handleBlur('party_name')}
-                  placeholder="Enter or select party"
                   className={inputClass('party_name')}
+                  placeholder="Enter or select party"
                 />
-                <datalist id="sale-party-list">
-                  {filterOptions.parties.map((p) => <option key={p} value={p} />)}
-                </datalist>
                 {formErrors.party_name && (
                   <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.party_name}</p>
                 )}
@@ -379,19 +401,18 @@ export const SaleRegisterAddPage: React.FC<SaleRegisterAddPageProps> = ({
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Item Type <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
+                <select
                   name="item_type"
-                  list="sale-itemtype-list"
                   value={formData.item_type || ''}
                   onChange={(e) => handleFieldChange('item_type', e.target.value)}
                   onBlur={() => handleBlur('item_type')}
-                  placeholder="e.g. Ring"
                   className={inputClass('item_type')}
-                />
-                <datalist id="sale-itemtype-list">
-                  {filterOptions.item_types.map((t) => <option key={t} value={t} />)}
-                </datalist>
+                >
+                  <option value="">Select Item Type</option>
+                  {filterOptions.item_types.map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
                 {formErrors.item_type && (
                   <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.item_type}</p>
                 )}
@@ -468,23 +489,27 @@ export const SaleRegisterAddPage: React.FC<SaleRegisterAddPageProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Stamp</label>
-                <input
-                  type="text"
-                  name="stamp"
+                <SearchableItemDropdown
                   value={formData.stamp || ''}
-                  onChange={(e) => handleFieldChange('stamp', e.target.value)}
+                  items={stampOptions.map((s) => s.name).filter(Boolean)}
+                  onChange={(val) => handleFieldChange('stamp', val)}
                   className={inputClass('stamp')}
+                  placeholder="Select stamp"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Branch</label>
-                <input
-                  type="text"
+                <select
                   name="branch_name"
                   value={formData.branch_name || ''}
                   onChange={(e) => handleFieldChange('branch_name', e.target.value)}
                   className={inputClass('branch_name')}
-                />
+                >
+                  <option value="">Select Branch</option>
+                  {branchOptions.map((b) => (
+                    <option key={b.id} value={b.name}>{b.name}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Category</label>
