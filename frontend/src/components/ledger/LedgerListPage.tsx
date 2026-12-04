@@ -4,10 +4,16 @@ import {
   BookOpen, AlertCircle, Eye, Download, Printer, FileDown, ArrowUpDown
 } from 'lucide-react';
 import type { Ledger } from '../../types';
+<<<<<<< HEAD
 import { fetchLedgers, deleteLedger, fetchLedgerFilterOptions } from '../../services/api';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
 import { notify, confirmDelete } from '../../utils/notify';
 import { downloadCsv } from '../../utils/csv';
+=======
+import { fetchLedgers, deleteLedger, fetchLedgerFilterOptions, exportLedgerCsv } from '../../services/api';
+import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+import { notify, confirmDelete } from '../../utils/notify';
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface Props {
   onBackToDashboard: () => void;
@@ -119,6 +125,7 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
     };
   };
 
+<<<<<<< HEAD
   const handleExportCsv = async () => {
     try {
       const params: Record<string, string | number> = { page: 1, limit: 100000, sort_by: sortBy, sort_dir: sortDir };
@@ -151,6 +158,8 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
     }
   };
 
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return (
@@ -178,7 +187,11 @@ export const LedgerListPage: React.FC<Props> = ({ onBackToDashboard, onAdd, onEd
             </button>
 
             <button
+<<<<<<< HEAD
               onClick={handleExportCsv}
+=======
+              onClick={() => exportLedgerCsv(ledgers?.[0]?.id)}
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
               disabled={ledgers.length === 0}
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold shadow-md shadow-emerald-500/20 transition-all"
             >

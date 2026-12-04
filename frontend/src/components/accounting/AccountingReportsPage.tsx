@@ -3,7 +3,10 @@ import {
   BarChart3, RefreshCw, Loader2, AlertCircle, Printer, Download, FileDown
 } from 'lucide-react';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+<<<<<<< HEAD
 import { downloadCsv, type CsvValue } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 import {
   fetchTrialBalance, fetchDayBook, fetchCashBook, fetchBankBook,
   fetchOutstandingReceivable, fetchOutstandingPayable,
@@ -195,6 +198,7 @@ export const AccountingReportsPage: React.FC<Props> = ({ onBackToDashboard, init
   );
 
   const exportCsv = () => {
+<<<<<<< HEAD
     let headers: CsvValue[] = [];
     let rows: CsvValue[][] = [];
     if (activeTab === 'trial-balance' && trialBalance) {
@@ -223,6 +227,37 @@ export const AccountingReportsPage: React.FC<Props> = ({ onBackToDashboard, init
     }
     if (rows.length === 0) return;
     downloadCsv(`${activeTab}-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+=======
+    let csv = '';
+    if (activeTab === 'trial-balance' && trialBalance) {
+      csv = 'Code,Ledger,Group,Nature,Debit,Credit\n' +
+        trialBalance.rows.map(r => `"${r.ledger_code}","${r.ledger_name}","${r.group_name}","${r.nature}",${r.dr_balance},${r.cr_balance}`).join('\n');
+    } else if (['day-book', 'cash-book', 'bank-book'].includes(activeTab)) {
+      const list = activeTab === 'day-book' ? dayBook : activeTab === 'cash-book' ? cashBook : bankBook;
+      csv = 'Date,Ledger,Code,Voucher,Narration,Debit,Credit\n' +
+        list.map(e => `"${e.posting_date}","${e.ledger_name}","${e.ledger_code}","${e.voucher_no || ''}","${(e.narration || '').replace(/"/g, '""')}",${e.debit},${e.credit}`).join('\n');
+    } else if (activeTab === 'outstanding-receivable' || activeTab === 'outstanding-payable') {
+      const list = activeTab === 'outstanding-receivable' ? receivable : payable;
+      csv = 'Code,Ledger,Group,Total Dr,Total Cr,Balance,Type\n' +
+        list.map(r => `"${r.ledger_code}","${r.ledger_name}","${r.group_name}",${r.total_dr},${r.total_cr},${r.balance},${r.balance_type}`).join('\n');
+    } else if (activeTab === 'profit-loss' && pl) {
+      csv = 'Side,Group,Ledger,Amount\n' +
+        pl.income.map(r => `"INCOME","${r.group_name}","${r.ledger_name}",${r.amount}`).join('\n') + '\n' +
+        pl.expense.map(r => `"EXPENSE","${r.group_name}","${r.ledger_name}",${r.amount}`).join('\n');
+    } else if (activeTab === 'balance-sheet' && bs) {
+      csv = 'Side,Ledger,Group,Balance\n' +
+        bs.assets.map(r => `"ASSET","${r.ledger_name}","${r.group_name}",${r.balance}`).join('\n') + '\n' +
+        bs.liabilities.map(r => `"LIABILITY","${r.ledger_name}","${r.group_name}",${r.balance}`).join('\n');
+    }
+    if (!csv) return;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeTab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   };
 
   const buildReportPdfOptions = (): ReportPdfOptions => {

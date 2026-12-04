@@ -40,8 +40,11 @@ import {
   fetchAllItemsForExportApi,
 } from '../../services/api';
 import { ItemViewModal } from './ItemViewModal';
+<<<<<<< HEAD
 import { downloadReportPdf } from '../../utils/reportPdf';
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface ItemListPageProps {
   onBackToDashboard?: () => void;
@@ -325,6 +328,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
 
       const rows = allData.map((item, idx) => [
         idx + 1,
+<<<<<<< HEAD
         item.name || '',
         item.code || '',
         item.group_name || '',
@@ -340,6 +344,30 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
       ]);
 
       downloadCsv(`Item_List_${new Date().toISOString().split('T')[0]}.csv`, headers, rows);
+=======
+        `"${(item.name || '').replace(/"/g, '""')}"`,
+        `"${(item.code || '').replace(/"/g, '""')}"`,
+        `"${(item.group_name || '').replace(/"/g, '""')}"`,
+        `"${(item.category_name || '').replace(/"/g, '""')}"`,
+        formatNumber(item.tunch, 2),
+        formatNumber(item.default_wastage, 2),
+        formatNumber(item.default_labour_rate, 2),
+        `"${item.labour_type || ''}"`,
+        `"${item.stock_method || ''}"`,
+        item.is_active ? 'Active' : 'Inactive',
+        `"${item.hsn_code || ''}"`,
+        `"${(item.default_item || '').replace(/"/g, '""')}"`,
+      ]);
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `Item_List_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
       showToast('success', `Exported ${allData.length} item records to CSV.`);
     } catch (err: any) {
@@ -435,6 +463,7 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
   };
 
   const handleExportPDF = async () => {
+<<<<<<< HEAD
     setExporting(true);
     try {
       const allData = await fetchAllItemsForExportApi({
@@ -513,6 +542,10 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({
     } finally {
       setExporting(false);
     }
+=======
+    // Window print styled for PDF download
+    window.print();
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   };
 
   // Sort indicator helper

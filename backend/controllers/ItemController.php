@@ -209,6 +209,7 @@ class ItemController {
             Response::error($e->getMessage(), 500);
         }
     }
+<<<<<<< HEAD
 
     /**
      * GET /api/items/export-all or /api/v1/items/export-all
@@ -236,4 +237,6 @@ class ItemController {
             Response::error($e->getMessage(), 500);
         }
     }
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 }

@@ -36,7 +36,10 @@ import {
   fetchDailyTransactionsExport,
 } from '../../services/api';
 import { showSuccessAlert, showErrorAlert, showDeleteConfirmDialog } from '../../utils/alert';
+<<<<<<< HEAD
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 import { TransactionDetailModal, TransactionViewModal } from './TransactionDetailModal';
 import {
   printReport,
@@ -467,11 +470,19 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
 
       const headers = ['Date', 'Type', 'Party Name', 'Ref No.', 'Narration', 'Pc', 'Gr.Wt', 'Net.Wt', 'Dia.Wt', 'Stn.Wt', 'Gold Fine', 'Silver Fine', 'Total'];
       const csvRows = rows.map((r) => [
+<<<<<<< HEAD
         r.transaction_date,
         r.transaction_type,
         r.party_name,
         r.ref_no || '',
         r.narration || '',
+=======
+        `"${r.transaction_date}"`,
+        `"${r.transaction_type}"`,
+        `"${r.party_name}"`,
+        `"${r.ref_no || ''}"`,
+        `"${r.narration || ''}"`,
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
         r.pc,
         r.gross_weight,
         r.net_weight,
@@ -482,7 +493,18 @@ export const TransactionListPage: React.FC<TransactionsListProps> = ({
         r.total_amount,
       ]);
 
+<<<<<<< HEAD
       downloadCsv(`Daily_Transactions_${new Date().toISOString().split('T')[0]}.csv`, headers, csvRows);
+=======
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...csvRows.map((e) => e.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `Daily_Transactions_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     } catch (err: any) {
       showErrorAlert(err.message || 'Error exporting transactions.', 'Export Failed');
     } finally {

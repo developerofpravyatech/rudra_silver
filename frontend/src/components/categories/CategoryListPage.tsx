@@ -33,7 +33,10 @@ import {
   fetchAllCategoriesForExportApi,
 } from '../../services/api';
 import { CategoryViewModal } from './CategoryViewModal';
+<<<<<<< HEAD
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface CategoryListPageProps {
   onBackToDashboard?: () => void;
@@ -249,6 +252,7 @@ export const CategoryListPage: React.FC<CategoryListPageProps> = ({
       const headers = ['ID', 'Metal Type', 'Category Name', 'HSN Code', 'Associated Items'];
       const rows = allData.map((c) => [
         c.id,
+<<<<<<< HEAD
         c.metal_type,
         c.name || '',
         c.hsn_code || '',
@@ -256,6 +260,22 @@ export const CategoryListPage: React.FC<CategoryListPageProps> = ({
       ]);
 
       downloadCsv(`Categories_${new Date().toISOString().split('T')[0]}.csv`, headers, rows);
+=======
+        `"${c.metal_type}"`,
+        `"${(c.name || '').replace(/"/g, '""')}"`,
+        `"${c.hsn_code || ''}"`,
+        c.item_count || 0,
+      ]);
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `Categories_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
       showToast('success', `Exported ${allData.length} category records to CSV.`);
     } catch (err: any) {

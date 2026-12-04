@@ -35,7 +35,10 @@ import {
 } from '../../services/api';
 import { printReport, shareReportOnWhatsApp, type ReportPdfOptions } from '../../utils/reportPdf';
 import { notify } from '../../utils/notify';
+<<<<<<< HEAD
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 const CATEGORIES: Array<{ key: ReminderCategoryKey; label: string }> = [
   { key: 'ALL', label: 'All' },
@@ -308,6 +311,7 @@ export const RemindersPage: React.FC = () => {
 
   const handleExportCsv = () => {
     const headers = ['Type', 'Party Name', 'Phone', 'Description', 'Status', 'Transaction Date', 'Due Date', 'Over Days', 'Gold (g)', 'Silver (g)', 'Amount', 'Flagged'];
+<<<<<<< HEAD
     const csvRows = rows.map((r) => [
       TYPE_LABEL[r.reminder_type] || r.reminder_type,
       r.party_name || '',
@@ -323,6 +327,34 @@ export const RemindersPage: React.FC = () => {
       r.is_flagged ? 'YES' : 'NO',
     ]);
     downloadCsv(`Dates_To_Remember_${new Date().toISOString().slice(0, 10)}.csv`, headers, csvRows);
+=======
+    const csvRows = [
+      headers.join(','),
+      ...rows.map((r) =>
+        [
+          `"${TYPE_LABEL[r.reminder_type] || r.reminder_type}"`,
+          `"${(r.party_name || '').replace(/"/g, '""')}"`,
+          `"${r.phone || ''}"`,
+          `"${(r.description || '').replace(/"/g, '""')}"`,
+          `"${r.status}"`,
+          `"${r.transaction_date || ''}"`,
+          `"${r.snoozed_until || r.due_date}"`,
+          r.over_days,
+          Number(r.gold_wt || 0).toFixed(3),
+          Number(r.silver_wt || 0).toFixed(3),
+          Number(r.amount || 0).toFixed(2),
+          r.is_flagged ? 'YES' : 'NO',
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Dates_To_Remember_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   };
 
   const totalPages = Math.max(1, Math.ceil(total / limit));

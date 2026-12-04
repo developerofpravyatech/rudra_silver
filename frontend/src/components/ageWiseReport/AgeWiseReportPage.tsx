@@ -31,7 +31,10 @@ import {
 } from '../../services/api';
 import { showErrorAlert } from '../../utils/alert';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+<<<<<<< HEAD
 import { downloadCsv, type CsvValue } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 export interface AgeWiseReportState {
   asOnDate: string;
@@ -348,6 +351,7 @@ export const AgeWiseReportPage: React.FC<AgeWiseReportPageProps> = ({
         `${metalTitle} Total`,
       ];
 
+<<<<<<< HEAD
       const rows: CsvValue[][] = exp.items.map((r) => [
         r.account_name || '',
         r.city || '',
@@ -367,6 +371,36 @@ export const AgeWiseReportPage: React.FC<AgeWiseReportPageProps> = ({
       ]);
 
       downloadCsv(`Age_Wise_Report_${state.asOnDate}.csv`, headers, rows);
+=======
+      const rows = exp.items.map((r) =>
+        [
+          `"${(r.account_name || '').replace(/"/g, '""')}"`,
+          `"${(r.city || '').replace(/"/g, '""')}"`,
+          `"${(r.group_name || '').replace(/"/g, '""')}"`,
+          r.cash.current,
+          r.cash.bucket_1,
+          r.cash.bucket_2,
+          r.cash.bucket_3,
+          r.cash.old,
+          r.cash.total,
+          r[bType].current,
+          r[bType].bucket_1,
+          r[bType].bucket_2,
+          r[bType].bucket_3,
+          r[bType].old,
+          r[bType].total,
+        ].join(',')
+      );
+
+      const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Age_Wise_Report_${state.asOnDate}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     } catch (err: any) {
       showErrorAlert(err.message || 'CSV export failed.');
     } finally {

@@ -11,7 +11,10 @@ import { AgeWiseLedgerResponse } from '../../types';
 import { fetchAgeWiseLedger } from '../../services/api';
 import { showErrorAlert } from '../../utils/alert';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
+<<<<<<< HEAD
 import { downloadCsv, type CsvValue } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface AgeWiseLedgerPageProps {
   partyKey: string;
@@ -111,6 +114,7 @@ export const AgeWiseLedgerPage: React.FC<AgeWiseLedgerPageProps> = ({
       'Silver Balance (g)',
       'Outstanding Amount (INR)',
     ];
+<<<<<<< HEAD
     const rows: CsvValue[][] = ledger.entries.map((e) => [
       e.transaction_date,
       e.voucher_no || '',
@@ -123,6 +127,29 @@ export const AgeWiseLedgerPage: React.FC<AgeWiseLedgerPageProps> = ({
       e.outstanding_amount,
     ]);
     downloadCsv(`Ledger_${ledger.account_name.replace(/\s+/g, '_')}_${asOnDate}.csv`, headers, rows);
+=======
+    const rows = ledger.entries.map((e) =>
+      [
+        `"${e.transaction_date}"`,
+        `"${(e.voucher_no || '').replace(/"/g, '""')}"`,
+        `"${e.voucher_type}"`,
+        `"${(e.particulars || '').replace(/"/g, '""')}"`,
+        e.debit,
+        e.credit,
+        e.gold_balance,
+        e.silver_balance,
+        e.outstanding_amount,
+      ].join(',')
+    );
+    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Ledger_${ledger.account_name.replace(/\s+/g, '_')}_${asOnDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   };
 
   return (

@@ -38,7 +38,10 @@ import { showSuccessAlert, showErrorAlert, showDeleteConfirmDialog } from '../..
 import { printReport, downloadReportPdf, shareReportOnWhatsApp, ReportPdfOptions } from '../../utils/reportPdf';
 import { SaleRegisterDetailModal } from './SaleRegisterDetailModal';
 import { SaleSummaryPanel } from './SaleSummaryPanel';
+<<<<<<< HEAD
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface SaleRegisterListPageProps {
   onBackToDashboard?: () => void;
@@ -412,6 +415,7 @@ export const SaleRegisterListPage: React.FC<SaleRegisterListPageProps> = ({
         'Sale Value', 'Ret Wt', 'Ret Pc', 'Sale Ret Value', 'Gr. Wt', 'Net Wt',
         'Dia Wt', 'Stn Wt', 'Tags', 'Metal Pc', 'Gold', 'Silver', 'Amount'
       ];
+<<<<<<< HEAD
       const csvRows = rows.map((r) => [
         r.voucher_no, r.voucher_date, r.party_name, r.particular, r.item_name,
         r.weight, r.pieces, r.sale_value, r.return_weight, r.return_pieces,
@@ -419,6 +423,24 @@ export const SaleRegisterListPage: React.FC<SaleRegisterListPageProps> = ({
         r.stone_weight, r.tags, r.metal_pieces, r.gold_weight, r.silver_weight, r.amount
       ]);
       downloadCsv(`Sale_Register_${new Date().toISOString().split('T')[0]}.csv`, headers, csvRows);
+=======
+      const csvRows = [
+        headers.join(','),
+        ...rows.map((r) => [
+          `"${r.voucher_no}"`, `"${r.voucher_date}"`, `"${r.party_name}"`, `"${r.particular}"`, `"${r.item_name}"`,
+          r.weight, r.pieces, r.sale_value, r.return_weight, r.return_pieces,
+          r.sale_return_value, r.gross_weight, r.net_weight, r.diamond_weight,
+          r.stone_weight, r.tags, r.metal_pieces, r.gold_weight, r.silver_weight, r.amount
+        ].join(','))
+      ];
+      const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Sale_Register_${new Date().toISOString().split('T')[0]}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     } catch (err: any) {
       showErrorAlert(err.message || 'Export failed.');
     } finally {

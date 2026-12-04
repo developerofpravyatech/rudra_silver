@@ -43,7 +43,10 @@ import {
 import Swal from 'sweetalert2';
 import { printInvoicePdf, downloadInvoicePdf, printReport, shareReportOnWhatsApp, type ReportPdfOptions } from '../utils/reportPdf';
 import { notify, confirmDelete } from '../utils/notify';
+<<<<<<< HEAD
 import { downloadCsv } from '../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 import { InvoiceDetailModal } from './InvoiceDetailModal';
 
 interface MainDashboardProps {
@@ -273,6 +276,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
 
   const handlePopupExportCsv = () => {
     const headers = ['Type', 'Party Name', 'Phone', 'Description', 'Status', 'Tran.Date', 'Due Date', 'Over Days', 'Gold', 'Silver', 'Amount', 'Flag'];
+<<<<<<< HEAD
     const csvRows = popupRows.map((r) => [
       r.source_type === 'DAILY_BALANCE' ? 'Balance' : r.reminder_type,
       r.party_name || '',
@@ -288,6 +292,34 @@ export const MainDashboard: React.FC<MainDashboardProps> = () => {
       r.is_flagged ? 'YES' : 'NO',
     ]);
     downloadCsv(`Dates_To_Remember_${new Date().toISOString().slice(0, 10)}.csv`, headers, csvRows);
+=======
+    const csvRows = [
+      headers.join(','),
+      ...popupRows.map((r) =>
+        [
+          `"${r.source_type === 'DAILY_BALANCE' ? 'Balance' : r.reminder_type}"`,
+          `"${(r.party_name || '').replace(/"/g, '""')}"`,
+          `"${r.phone || ''}"`,
+          `"${(r.description || '').replace(/"/g, '""')}"`,
+          `"${r.status}"`,
+          `"${r.transaction_date || ''}"`,
+          `"${r.snoozed_until || r.due_date}"`,
+          r.over_days,
+          Number(r.gold_wt || 0).toFixed(3),
+          Number(r.silver_wt || 0).toFixed(3),
+          Number(r.amount || 0).toFixed(2),
+          r.is_flagged ? 'YES' : 'NO',
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Dates_To_Remember_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   };
 
   const loadRecentInvoices = useCallback(async () => {

@@ -80,7 +80,10 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({ onAddNew, onEditItem
     setPage(1);
   };
 
+<<<<<<< HEAD
 
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   const confirmDelete = async () => {
     if (!deletingItem) return;
     setDeleteLoading(true);
@@ -424,10 +427,18 @@ export const ItemListPage: React.FC<ItemListPageProps> = ({ onAddNew, onEditItem
               <button
                 key={p}
                 onClick={() => setPage(p)}
+<<<<<<< HEAD
                 className={`w-7 h-7 rounded-lg text-xs font-semibold transition cursor-pointer ${page === p
                     ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
                     : 'border border-slate-300 dark:border-white/[0.1] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
                   }`}
+=======
+                className={`w-7 h-7 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  page === p
+                    ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                    : 'border border-slate-300 dark:border-white/[0.1] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.05]'
+                }`}
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
               >
                 {p}
               </button>

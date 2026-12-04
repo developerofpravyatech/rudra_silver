@@ -82,10 +82,16 @@ class KarigarController {
             $rows    = Karigar::export($filters);
 
             if (($filters['format'] ?? 'json') === 'csv') {
+<<<<<<< HEAD
                 header('Content-Type: text/csv; charset=UTF-8');
                 header('Content-Disposition: attachment; filename="karigars_' . date('Y-m-d') . '.csv"');
                 $out = fopen('php://output', 'w');
                 fwrite($out, "\xEF\xBB\xBF");
+=======
+                header('Content-Type: text/csv');
+                header('Content-Disposition: attachment; filename="karigars.csv"');
+                $out = fopen('php://output', 'w');
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
                 fputcsv($out, ['Code', 'Name', 'Mobile', 'City', 'State', 'Balance INR', 'Gold Fine', 'Silver Fine', 'Labour Rate', 'Active']);
                 foreach ($rows as $r) {
                     fputcsv($out, [
@@ -95,7 +101,11 @@ class KarigarController {
                     ]);
                 }
                 fclose($out);
+<<<<<<< HEAD
                 exit;
+=======
+                return;
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
             }
 
             self::json(['success' => true, 'data' => $rows, 'total' => count($rows)]);

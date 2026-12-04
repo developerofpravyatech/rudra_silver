@@ -591,6 +591,7 @@ class Item {
     }
 
     /**
+<<<<<<< HEAD
      * Get all matching items for export (without pagination limit)
      * Supports same filters as paginate()
      */
@@ -707,6 +708,8 @@ class Item {
     }
 
     /**
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
      * Type cast raw string values from PDO
      */
     private static function castItemFields(array &$r): void {

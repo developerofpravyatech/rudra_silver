@@ -825,15 +825,27 @@ export async function fetchAllItemsForExportApi(params: ItemFilterParams = {}): 
   if (params.labour_type && params.labour_type !== 'all') qs.set('labour_type', params.labour_type);
   if (params.sort_by) qs.set('sort_by', params.sort_by);
   if (params.sort_order) qs.set('sort_order', params.sort_order);
+<<<<<<< HEAD
 
   const res = await fetch(`${API_BASE}/items/export-all?${qs.toString()}`, {
+=======
+  qs.set('page', '1');
+  qs.set('limit', '1000');
+
+  const res = await fetch(`${API_BASE}/items?${qs.toString()}`, {
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || err.message || 'Failed to fetch items for export.');
   }
+<<<<<<< HEAD
   return res.json();
+=======
+  const data = await res.json();
+  return data.items || [];
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 }
 
 // -------------------------------------------------------------
@@ -3360,20 +3372,33 @@ export async function exportLedgerCsv(id: number, from?: string, to?: string): P
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
+<<<<<<< HEAD
     const json = await res.json().catch(() => ({}));
     throw new Error(json.message || 'Failed to export ledger CSV.');
   }
   const disposition = res.headers.get('Content-Disposition') || '';
   const match = /filename="?([^";]+)"?/i.exec(disposition);
+=======
+    const json = await res.json();
+    throw new Error(json.message || 'Failed to export ledger CSV.');
+  }
+  // Return the blob for download
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   const blob = await res.blob();
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
+<<<<<<< HEAD
   a.download = match?.[1]?.trim() || `ledger-${id}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+=======
+  a.download = `ledger-${id}.csv`;
+  a.click();
+  window.URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 }
 
 // -------------------------------------------------------------

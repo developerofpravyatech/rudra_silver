@@ -106,6 +106,7 @@ class LedgerController {
         echo json_encode(['success' => true, 'data' => Ledger::getBalance($id, $date, $excludeVoucherId)]);
     }
 
+<<<<<<< HEAD
     public static function exportCsv(int $id = 0): void {
         if (!$id) $id = (int)($_GET['id'] ?? 0);
         if (!$id) { http_response_code(400); header('Content-Type: application/json'); echo json_encode(['success' => false, 'message' => 'ID required']); return; }
@@ -153,6 +154,8 @@ class LedgerController {
         }
     }
 
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     public static function book(int $id = 0): void {
         if (!$id) $id = (int)($_GET['id'] ?? 0);
         $from = !empty($_GET['from']) ? $_GET['from'] : null;

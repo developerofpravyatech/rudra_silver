@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+<<<<<<< HEAD
 import { createPortal } from 'react-dom';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 import {
   Plus,
   Trash2,
@@ -67,12 +70,17 @@ const createBlankRow = (type: 'Dr' | 'Cr' = 'Dr'): ReceiptRow => ({
   narration: '',
 });
 
+<<<<<<< HEAD
 // Searchable Party / Ledger Dropdown (portal-based so the table's overflow container cannot clip it)
+=======
+// Searchable Party / Ledger Dropdown
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 const SearchablePartySelect: React.FC<{
   value: number;
   options: LedgerOption[];
   onChange: (ledgerId: number) => void;
   hasError?: boolean;
+<<<<<<< HEAD
   disabled?: boolean;
   placeholder?: string;
 }> = ({ value, options, onChange, hasError, disabled, placeholder = '-- Select Party / Account --' }) => {
@@ -132,6 +140,24 @@ const SearchablePartySelect: React.FC<{
       window.removeEventListener('resize', onResize);
     };
   }, [open]);
+=======
+}> = ({ value, options, onChange, hasError }) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selected = options.find((o) => o.id === value);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
   const filtered = options.filter((o) => {
     if (!query.trim()) return true;
@@ -145,6 +171,7 @@ const SearchablePartySelect: React.FC<{
     );
   });
 
+<<<<<<< HEAD
   const grouped: Array<{ group: string; items: LedgerOption[] }> = [];
   filtered.forEach((opt) => {
     const g = opt.group_name || 'Ungrouped';
@@ -237,11 +264,36 @@ const SearchablePartySelect: React.FC<{
           role="listbox"
         >
           <div className="shrink-0 p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
+=======
+  return (
+    <div ref={containerRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setQuery('');
+        }}
+        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-xs transition bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${hasError
+            ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/20'
+            : 'border-slate-200 dark:border-white/10 hover:border-amber-400'
+          }`}
+      >
+        <span className="truncate font-medium">
+          {selected ? selected.ledger_name : '-- Select Party / Account --'}
+        </span>
+        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full mt-1 z-50 w-72 sm:w-80 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-white/10 rounded-xl shadow-xl overflow-hidden">
+          <div className="p-2 border-b border-slate-100 dark:border-white/[0.06] flex items-center gap-1.5 bg-slate-50 dark:bg-[#11151e]">
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
             <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input
               type="text"
               autoFocus
               value={query}
+<<<<<<< HEAD
               onChange={(e) => {
                 setQuery(e.target.value);
                 setHighlightedIndex(-1);
@@ -260,10 +312,19 @@ const SearchablePartySelect: React.FC<{
                 className="text-slate-400 hover:text-slate-600 p-0.5"
                 aria-label="Clear search"
               >
+=======
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search account name, group, mobile..."
+              className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} className="text-slate-400 hover:text-slate-600">
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
                 <X className="w-3 h-3" />
               </button>
             )}
           </div>
+<<<<<<< HEAD
           <div className="flex-1 min-h-0 overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-400">No matching accounts found</div>
@@ -313,6 +374,40 @@ const SearchablePartySelect: React.FC<{
           </div>
         </div>,
         document.body
+=======
+          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
+            {filtered.length === 0 ? (
+              <div className="p-3 text-center text-xs text-slate-400">No matching accounts found</div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.id);
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs hover:bg-amber-50 dark:hover:bg-amber-500/10 transition flex items-center justify-between gap-2 ${opt.id === value ? 'bg-amber-50/70 dark:bg-amber-500/15 font-semibold' : ''
+                    }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-slate-800 dark:text-slate-100 truncate">{opt.ledger_name}</div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {opt.group_name}
+                      {opt.city ? ` • ${opt.city}` : ''}
+                      {opt.mobile ? ` • ${opt.mobile}` : ''}
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">
+                    {opt.ledger_code}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
       )}
     </div>
   );
@@ -778,10 +873,17 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
             </span>
             <span
               className={`px-2.5 py-1 rounded-xl text-[11px] font-bold ${voucherStatus === 'NEW'
+<<<<<<< HEAD
                 ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
                 : voucherStatus === 'CANCELLED'
                   ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
                   : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+=======
+                  ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                  : voucherStatus === 'CANCELLED'
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
                 }`}
             >
               {voucherStatus}
@@ -960,8 +1062,13 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                             value={row.type}
                             onChange={(e) => handleRowTypeChange(i, e.target.value as 'Dr' | 'Cr')}
                             className={`w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-xs font-bold ${row.type === 'Dr'
+<<<<<<< HEAD
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : 'text-rose-600 dark:text-rose-400'
+=======
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
                               }`}
                           >
                             <option value="Dr">Dr</option>
@@ -996,8 +1103,13 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                             <div className="leading-tight">
                               <span
                                 className={`font-semibold ${bal.balance_type === 'DR'
+<<<<<<< HEAD
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : 'text-rose-600 dark:text-rose-400'
+=======
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
                                   }`}
                               >
                                 ₹{Number(bal.balance).toFixed(2)} {bal.balance_type === 'DR' ? 'Dr' : 'Cr'}

@@ -37,7 +37,10 @@ import {
   ReportPdfOptions,
 } from '../../utils/reportPdf';
 import { CustomerProfitSummaryPanel } from './CustomerProfitSummaryPanel';
+<<<<<<< HEAD
 import { downloadCsv, type CsvValue } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 export const CustomerProfitReportPage: React.FC = () => {
   // Data state
@@ -355,11 +358,18 @@ export const CustomerProfitReportPage: React.FC = () => {
     try {
       setExporting(true);
       const rows = await fetchCustomerProfitExport(buildRequestParams(false));
+<<<<<<< HEAD
       let headers: CsvValue[] = [];
       let csvRows: CsvValue[][] = [];
 
       if (reportType === 'detailed') {
         headers = [
+=======
+      let csvContent = '';
+
+      if (reportType === 'detailed') {
+        const headers = [
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
           'A/c Name',
           'Vouchers',
           'Sold Gold Wt (g)',
@@ -369,6 +379,7 @@ export const CustomerProfitReportPage: React.FC = () => {
           'Profit In Amount (INR)',
         ];
         const detailedRows = rows as CustomerProfitDetailedRecord[];
+<<<<<<< HEAD
         csvRows = detailedRows.map((r) => [
           r.account_name || '',
           r.voucher_count,
@@ -380,6 +391,24 @@ export const CustomerProfitReportPage: React.FC = () => {
         ]);
       } else {
         headers = [
+=======
+        csvContent = [
+          headers.join(','),
+          ...detailedRows.map((r) =>
+            [
+              `"${(r.account_name || '').replace(/"/g, '""')}"`,
+              r.voucher_count,
+              r.sold_gold_weight,
+              r.sold_silver_weight,
+              r.profit_gold_fine,
+              r.profit_silver_fine,
+              r.profit_in_amount,
+            ].join(',')
+          ),
+        ].join('\n');
+      } else {
+        const headers = [
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
           'Date',
           'Voucher No',
           'Customer Name',
@@ -391,6 +420,7 @@ export const CustomerProfitReportPage: React.FC = () => {
           'Profit Amount (INR)',
         ];
         const voucherRows = rows as CustomerProfitVoucherRecord[];
+<<<<<<< HEAD
         csvRows = voucherRows.map((r) => [
           r.voucher_date,
           r.voucher_no || '',
@@ -405,6 +435,33 @@ export const CustomerProfitReportPage: React.FC = () => {
       }
 
       downloadCsv(`Customer_Profit_${reportType}_${new Date().toISOString().split('T')[0]}.csv`, headers, csvRows);
+=======
+        csvContent = [
+          headers.join(','),
+          ...voucherRows.map((r) =>
+            [
+              `"${r.voucher_date}"`,
+              `"${(r.voucher_no || '').replace(/"/g, '""')}"`,
+              `"${(r.party_name || '').replace(/"/g, '""')}"`,
+              `"${(r.item_name || '').replace(/"/g, '""')}"`,
+              r.gold_weight,
+              r.silver_weight,
+              r.profit_gold_fine,
+              r.profit_silver_fine,
+              r.profit_in_amount,
+            ].join(',')
+          ),
+        ].join('\n');
+      }
+
+      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Customer_Profit_${reportType}_${new Date().toISOString().split('T')[0]}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     } catch (err: any) {
       showErrorAlert(err.message || 'CSV export failed.');
     } finally {

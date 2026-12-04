@@ -29,7 +29,10 @@ import { printReport, downloadReportPdf, shareReportOnWhatsApp, ReportPdfOptions
 import { StockStatusRecord, PaginatedStockStatus, StockStatusTotals, StockStatusFilterParams } from '../../types';
 import { fetchStockStatusList, deleteStockStatus, fetchStockStatusUnits, fetchStockStatusAll } from '../../services/api';
 import { showSuccessAlert, showErrorAlert, showDeleteConfirmDialog } from '../../utils/alert';
+<<<<<<< HEAD
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface StockListPageProps {
   onBackToDashboard?: () => void;
@@ -280,6 +283,7 @@ export const StockListPage: React.FC<StockListPageProps> = ({
       ];
 
       const rows = allRecords.map((item) => [
+<<<<<<< HEAD
         item.item_name || '',
         item.unit || 'Gm',
         item.pc ?? '',
@@ -295,6 +299,33 @@ export const StockListPage: React.FC<StockListPageProps> = ({
       ]);
 
       downloadCsv(`Rudra_Silver_Stock_List_${new Date().toISOString().split('T')[0]}.csv`, headers, rows);
+=======
+        `"${(item.item_name || '').replace(/"/g, '""')}"`,
+        `"${item.unit || 'Gm'}"`,
+        item.pc !== null ? item.pc : '',
+        item.gross_weight !== null ? item.gross_weight : '',
+        item.net_weight !== null ? item.net_weight : '',
+        item.tunch !== null ? item.tunch : '',
+        item.wastage !== null ? item.wastage : '',
+        item.labour_weight !== null ? item.labour_weight : '',
+        item.rate !== null ? item.rate : '',
+        item.silver_fine !== null ? item.silver_fine : '',
+        item.total !== null ? item.total : '',
+        item.gold_fine !== null ? item.gold_fine : '',
+      ]);
+
+      const csvContent =
+        'data:text/csv;charset=utf-8,' +
+        [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `Rudra_Silver_Stock_List_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
       showToast(`Exported ${allRecords.length} stock records to CSV successfully.`);
     } catch (err: any) {

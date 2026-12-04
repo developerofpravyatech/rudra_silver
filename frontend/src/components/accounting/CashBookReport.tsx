@@ -14,7 +14,10 @@ import {
   Scale,
 } from 'lucide-react';
 import { fetchDetailedCashBook, type CashBookDetailedResponse } from '../../services/api';
+<<<<<<< HEAD
 import { downloadCsv, type CsvValue } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 const fmt = (n: number) =>
   Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -109,6 +112,7 @@ export const CashBookReport: React.FC = () => {
 
   const handleExportExcel = () => {
     if (!data) return;
+<<<<<<< HEAD
     const rows: CsvValue[][] = [
       ['From Date', data.from, 'To Date', data.to, 'Opening Balance', fmt(data.opening_balance)],
       [],
@@ -117,10 +121,22 @@ export const CashBookReport: React.FC = () => {
         'Date (Dr)', 'Voucher No. (Dr)', 'A/c Name (Dr)', 'Sub A/c (Dr)', 'Particular (Dr)', 'Amount (Dr)',
       ],
     ];
+=======
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines: string[] = [];
+    lines.push([esc('Rudra Silver ERP - Cash Book')].join(','));
+    lines.push([esc('From Date'), esc(data.from), esc('To Date'), esc(data.to), esc('Opening Balance'), esc(fmt(data.opening_balance))].join(','));
+    lines.push('');
+    lines.push([
+      esc('Date (Cr)'), esc('Voucher No. (Cr)'), esc('A/c Name (Cr)'), esc('Sub A/c (Cr)'), esc('Particular (Cr)'), esc('Amount (Cr)'),
+      esc('Date (Dr)'), esc('Voucher No. (Dr)'), esc('A/c Name (Dr)'), esc('Sub A/c (Dr)'), esc('Particular (Dr)'), esc('Amount (Dr)'),
+    ].join(','));
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
     for (let i = 0; i < maxRows; i++) {
       const c = creditEntries[i];
       const d = debitEntries[i];
+<<<<<<< HEAD
       rows.push([
         c ? fmtDate(c.date) : '', c?.voucher_no || '', c?.account_name || '', c?.sub_account || '', c?.particular || '', c ? c.amount.toFixed(2) : '',
         d ? fmtDate(d.date) : '', d?.voucher_no || '', d?.account_name || '', d?.sub_account || '', d?.particular || '', d ? d.amount.toFixed(2) : '',
@@ -131,6 +147,24 @@ export const CashBookReport: React.FC = () => {
     rows.push(['Total Credit', data.credit_total.toFixed(2), 'Total Debit', data.debit_total.toFixed(2), 'Day Difference', data.day_difference.toFixed(2), 'Closing Balance', data.closing_balance.toFixed(2)]);
 
     downloadCsv(`CashBook_${data.from}_to_${data.to}.csv`, ['Rudra Silver ERP - Cash Book'], rows);
+=======
+      lines.push([
+        esc(c ? fmtDate(c.date) : ''), esc(c?.voucher_no || ''), esc(c?.account_name || ''), esc(c?.sub_account || ''), esc(c?.particular || ''), esc(c ? c.amount.toFixed(2) : ''),
+        esc(d ? fmtDate(d.date) : ''), esc(d?.voucher_no || ''), esc(d?.account_name || ''), esc(d?.sub_account || ''), esc(d?.particular || ''), esc(d ? d.amount.toFixed(2) : ''),
+      ].join(','));
+    }
+
+    lines.push('');
+    lines.push([esc('Total Credit'), esc(data.credit_total.toFixed(2)), esc('Total Debit'), esc(data.debit_total.toFixed(2)), esc('Day Difference'), esc(data.day_difference.toFixed(2)), esc('Closing Balance'), esc(data.closing_balance.toFixed(2))].join(','));
+
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `CashBook_${data.from}_to_${data.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
   };
 
   const handlePrint = () => {

@@ -51,7 +51,10 @@ function registerRoutes(Router $router): void {
     $router->post('/api/v1/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPasswordWithToken']);
 
+<<<<<<< HEAD
     
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     // Also support /api/auth alias
     $router->post('/api/auth/register', [AuthController::class, 'register']);
     $router->post('/api/auth/login', [AuthController::class, 'login']);
@@ -88,7 +91,10 @@ function registerRoutes(Router $router): void {
     $router->post('/api/v1/calculate/item', [CalculationController::class, 'calculateItem']);
 
     // Item Master & Item Groups (/api/items and /api/v1/items)
+<<<<<<< HEAD
     $router->get('/api/items/export-all', [ItemController::class, 'exportAll']);
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     $router->get('/api/items', [ItemController::class, 'listItems']);
     $router->get('/api/items/list', [ItemController::class, 'listItems']);
     $router->get('/api/items/categories', [ItemController::class, 'categories']);
@@ -107,7 +113,10 @@ function registerRoutes(Router $router): void {
     $router->post('/api/items/delete', [ItemController::class, 'deleteItem']);
 
     // Also support RESTful /api/v1/items
+<<<<<<< HEAD
     $router->get('/api/v1/items/export-all', [ItemController::class, 'exportAll']);
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     $router->get('/api/v1/items', [ItemController::class, 'listItems']);
     $router->get('/api/v1/items/categories', [ItemController::class, 'categories']);
     $router->get('/api/v1/items/stamps', [ItemController::class, 'stamps']);
@@ -117,7 +126,10 @@ function registerRoutes(Router $router): void {
     $router->post('/api/v1/items', [ItemController::class, 'createItem']);
     $router->put('/api/v1/items/{id}', [ItemController::class, 'updateItem']);
     $router->delete('/api/v1/items/{id}', [ItemController::class, 'deleteItem']);
+<<<<<<< HEAD
     $router->get('/api/items/export-all', [ItemController::class, 'exportAll']);
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
     // -------------------------------------------------------------
     // Category Management Routes (/api/categories and /api/v1/categories)
@@ -499,7 +511,10 @@ $router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class
     $router->get('/api/v1/ledger/filter-options', [LedgerController::class, 'filterOptions']);
     $router->get('/api/v1/ledger/balance',        [LedgerController::class, 'balance']);
     $router->get('/api/v1/ledger/book',           [LedgerController::class, 'book']);
+<<<<<<< HEAD
     $router->get('/api/v1/ledger/export-csv',     [LedgerController::class, 'exportCsv']);
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     $router->get('/api/v1/ledger/{id}',           [LedgerController::class, 'getById']);
     $router->get('/api/v1/ledger',                [LedgerController::class, 'list']);
     $router->post('/api/v1/ledger',               [LedgerController::class, 'create']);
@@ -511,7 +526,10 @@ $router->delete('/api/v1/invoice-history/{id}', [InvoiceHistoryController::class
     $router->get('/api/ledger/filter-options', [LedgerController::class, 'filterOptions']);
     $router->get('/api/ledger/balance',        [LedgerController::class, 'balance']);
     $router->get('/api/ledger/book',           [LedgerController::class, 'book']);
+<<<<<<< HEAD
     $router->get('/api/ledger/export-csv',     [LedgerController::class, 'exportCsv']);
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     $router->get('/api/ledger/{id}',           [LedgerController::class, 'getById']);
     $router->get('/api/ledger',                [LedgerController::class, 'list']);
     $router->post('/api/ledger',               [LedgerController::class, 'create']);

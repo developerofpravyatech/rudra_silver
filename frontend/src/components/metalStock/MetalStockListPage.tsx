@@ -31,7 +31,10 @@ import { printReport, downloadReportPdf, shareReportOnWhatsApp, ReportPdfOptions
 import { MetalStockRecord, PaginatedMetalStock, MetalStockTotals, MetalStockFilterParams, MetalStockFilterOptions } from '../../types';
 import { fetchMetalStockList, deleteMetalStock, fetchMetalStockFilterOptions, fetchMetalStockAll, fetchUnitsActive } from '../../services/api';
 import { MetalStockViewModal } from './MetalStockViewModal';
+<<<<<<< HEAD
 import { downloadCsv } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface MetalStockListPageProps {
   onBackToDashboard?: () => void;
@@ -283,8 +286,13 @@ export const MetalStockListPage: React.FC<MetalStockListPageProps> = ({
       ];
 
       const rows = allRecords.map((item) => [
+<<<<<<< HEAD
         item.item_name || '',
         item.unit || 'Gm',
+=======
+        `"${(item.item_name || '').replace(/"/g, '""')}"`,
+        `"${item.unit || 'Gm'}"`,
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
         item.pc,
         item.gross_weight,
         item.net_weight,
@@ -295,6 +303,7 @@ export const MetalStockListPage: React.FC<MetalStockListPageProps> = ({
         item.silver_fine,
         item.total,
         item.gold_fine,
+<<<<<<< HEAD
         item.group_name || '',
         item.stock_type || '',
         item.is_approved ? 'Yes' : 'No',
@@ -303,6 +312,26 @@ export const MetalStockListPage: React.FC<MetalStockListPageProps> = ({
       ]);
 
       downloadCsv(`Rudra_Silver_Metal_Stock_${new Date().toISOString().split('T')[0]}.csv`, headers, rows);
+=======
+        `"${(item.group_name || '').replace(/"/g, '""')}"`,
+        `"${item.stock_type || ''}"`,
+        item.is_approved ? 'Yes' : 'No',
+        `"${item.entry_no || ''}"`,
+        `"${item.stock_date || ''}"`,
+      ]);
+
+      const csvContent =
+        'data:text/csv;charset=utf-8,' +
+        [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `Rudra_Silver_Metal_Stock_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
       showToast(`Exported ${allRecords.length} metal stock records to CSV.`);
     } catch (err: any) {

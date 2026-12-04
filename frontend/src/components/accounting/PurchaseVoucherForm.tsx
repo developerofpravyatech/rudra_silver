@@ -55,7 +55,10 @@ import {
   type LedgerBookEntry,
 } from '../../services/api';
 import type { ItemRecord } from '../../types';
+<<<<<<< HEAD
 import { downloadCsv, type CsvValue } from '../../utils/csv';
+=======
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
 
 interface LedgerOption {
   id: number;
@@ -1343,6 +1346,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       return;
     }
     const headers = ['Type', 'Item Name', 'Remarks', 'Pc', 'Gr.Wt.', 'Less', 'Net.Wt.', 'Unit', 'Tunch', 'Wstg', 'Rate', 'Dia.Wt.', 'Stn.Wt.', 'Labour', 'On', 'Other', 'Fine', 'Total'];
+<<<<<<< HEAD
     const csvRows: CsvValue[][] = active.map((it) => [
       it.type,
       it.item_name || '',
@@ -1364,6 +1368,40 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       it.total_amount,
     ]);
     downloadCsv(`purchase-${(series || 'PUR').replace(/\s+/g, '_')}-${voucherNo || 'new'}.csv`, headers, csvRows);
+=======
+    const csvRows = [
+      headers.join(','),
+      ...active.map((it) =>
+        [
+          it.type,
+          `"${(it.item_name || '').replace(/"/g, '""')}"`,
+          `"${(it.remarks || '').replace(/"/g, '""')}"`,
+          it.pieces,
+          it.gross_weight,
+          it.less_weight,
+          it.net_weight,
+          it.unit,
+          it.tunch,
+          it.wastage,
+          it.rate,
+          it.dia_wt,
+          it.stn_wt,
+          it.labour,
+          it.labour_on,
+          it.other,
+          it.fine_weight,
+          it.total_amount,
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `purchase-${(series || 'PUR').replace(/\s+/g, '_')}-${voucherNo || 'new'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+>>>>>>> eac122bc8e0043209ff16a92f5fc149d9b9fce1d
     notify.success(`Exported ${active.length} item(s) to CSV.`);
   };
 
