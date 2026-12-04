@@ -1,0 +1,19 @@
+-- Migration: Extend voucher_items and payment_splits for Complete Purchase Voucher Entry
+ALTER TABLE voucher_items
+  ADD COLUMN IF NOT EXISTS item_type VARCHAR(30) NULL AFTER entry_kind,
+  ADD COLUMN IF NOT EXISTS remarks VARCHAR(255) NULL AFTER item_description,
+  ADD COLUMN IF NOT EXISTS unit_code VARCHAR(20) NULL DEFAULT 'GMS' AFTER net_weight,
+  ADD COLUMN IF NOT EXISTS diamond_weight DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER metal_rate_per_gram,
+  ADD COLUMN IF NOT EXISTS stone_weight DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER diamond_weight,
+  ADD COLUMN IF NOT EXISTS labour_on VARCHAR(30) NULL DEFAULT 'PER_GRAM_NET' AFTER labour_amount,
+  ADD COLUMN IF NOT EXISTS other_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER stone_amount;
+
+ALTER TABLE payment_splits
+  MODIFY COLUMN payment_mode ENUM('CASH','CARD','CHEQUE','OTHER','UPI','OG','ONLINE','BANK_TRANSFER','POS_CARD','OLD_METAL_EXCHANGE') NOT NULL,
+  ADD COLUMN IF NOT EXISTS ledger_id INT UNSIGNED NULL AFTER payment_mode,
+  ADD COLUMN IF NOT EXISTS metal_type VARCHAR(20) NULL DEFAULT 'INR' AFTER amount,
+  ADD COLUMN IF NOT EXISTS batch_no VARCHAR(60) NULL AFTER reference_no,
+  ADD COLUMN IF NOT EXISTS txn_type VARCHAR(30) NULL DEFAULT 'PAYMENT' AFTER batch_no,
+  ADD COLUMN IF NOT EXISTS narration VARCHAR(255) NULL AFTER txn_type,
+  ADD COLUMN IF NOT EXISTS expiry_date DATE NULL AFTER narration,
+  ADD COLUMN IF NOT EXISTS approval_code VARCHAR(60) NULL AFTER expiry_date;
