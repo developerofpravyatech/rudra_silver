@@ -216,13 +216,12 @@ const SearchablePartySelect: React.FC<{
         aria-expanded={open}
         aria-label="Select Party / Account"
         title={selected ? `${selected.ledger_name} — ${selected.group_name || 'Ungrouped'}` : placeholder}
-        className={`w-full flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg border text-left text-xs transition focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${
-          disabled
+        className={`w-full flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg border text-left text-xs transition focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${disabled
             ? 'opacity-50 cursor-not-allowed border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] text-slate-500 dark:text-slate-400'
             : hasError
-            ? 'border-rose-400 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100'
-            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 hover:border-amber-400'
-        }`}
+              ? 'border-rose-400 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100'
+              : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 hover:border-amber-400'
+          }`}
       >
         <span className={`truncate font-medium flex-1 ${selected ? '' : 'text-slate-400 dark:text-slate-500'}`}>
           {selected ? selected.ledger_name : placeholder}
@@ -286,13 +285,12 @@ const SearchablePartySelect: React.FC<{
                           data-highlighted={index === highlightedIndex}
                           onClick={() => { onChange(opt.id); close(); }}
                           onMouseEnter={() => setHighlightedIndex(index)}
-                          className={`w-full px-3 py-2 text-left text-xs transition flex items-center justify-between gap-2 ${
-                            opt.id === value
+                          className={`w-full px-3 py-2 text-left text-xs transition flex items-center justify-between gap-2 ${opt.id === value
                               ? 'bg-amber-50/70 dark:bg-amber-500/15 font-semibold'
                               : index === highlightedIndex
-                              ? 'bg-amber-50/50 dark:bg-amber-500/10'
-                              : 'hover:bg-amber-50 dark:hover:bg-amber-500/10'
-                          }`}
+                                ? 'bg-amber-50/50 dark:bg-amber-500/10'
+                                : 'hover:bg-amber-50 dark:hover:bg-amber-500/10'
+                            }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="text-slate-800 dark:text-slate-100 truncate">{opt.ledger_name}</div>
@@ -780,10 +778,10 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
             </span>
             <span
               className={`px-2.5 py-1 rounded-xl text-[11px] font-bold ${voucherStatus === 'NEW'
-                  ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
-                  : voucherStatus === 'CANCELLED'
-                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
-                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                : voucherStatus === 'CANCELLED'
+                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                 }`}
             >
               {voucherStatus}
@@ -962,8 +960,8 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                             value={row.type}
                             onChange={(e) => handleRowTypeChange(i, e.target.value as 'Dr' | 'Cr')}
                             className={`w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-xs font-bold ${row.type === 'Dr'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
                               }`}
                           >
                             <option value="Dr">Dr</option>
@@ -998,8 +996,8 @@ export const ReceiptVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                             <div className="leading-tight">
                               <span
                                 className={`font-semibold ${bal.balance_type === 'DR'
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-rose-600 dark:text-rose-400'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
                                   }`}
                               >
                                 ₹{Number(bal.balance).toFixed(2)} {bal.balance_type === 'DR' ? 'Dr' : 'Cr'}
