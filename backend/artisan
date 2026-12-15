@@ -1,0 +1,41 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+$command = $argv[1] ?? '';
+
+if ($command === 'package:discover') {
+    echo "Core PHP backend: skipping Laravel package discovery.\n";
+    exit(0);
+}
+
+if ($command === 'serve') {
+    $host = '127.0.0.1';
+    $port = '8000';
+
+    foreach (array_slice($argv, 2) as $arg) {
+        if (str_starts_with($arg, '--host=')) {
+            $host = substr($arg, 7);
+        } elseif (str_starts_with($arg, '--port=')) {
+            $port = substr($arg, 7);
+        }
+    }
+
+    echo "Starting Core PHP backend server at http://{$host}:{$port}\n";
+    echo "Note: XAMPP Apache also serves this backend at http://localhost/rudra-silver/rudra_silver/backend\n";
+    echo "Press Ctrl+C to stop.\n\n";
+
+    $php = escapeshellarg(PHP_BINARY);
+    $addr = escapeshellarg("{$host}:{$port}");
+    $root = escapeshellarg(__DIR__);
+    $router = escapeshellarg(__DIR__ . DIRECTORY_SEPARATOR . 'index.php');
+
+    passthru("{$php} -S {$addr} -t {$root} {$router}", $exitCode);
+    exit($exitCode);
+}
+
+echo "This is a Core PHP 8.2+ REST API (not a Laravel application).\n";
+echo "Available commands:\n";
+echo "  php artisan serve [--host=127.0.0.1] [--port=8000]  Start PHP built-in dev server\n";
+exit($command === '' ? 0 : 1);

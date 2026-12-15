@@ -2843,8 +2843,9 @@ export async function fetchLedgerNextCode(): Promise<string> {
   return json.code;
 }
 
-export async function fetchLedgerDropdown(): Promise<Array<{ id: number; ledger_code: string; ledger_name: string; group_name: string; nature: string }>> {
-  const res = await fetch('/api/ledger/dropdown', { headers: getAuthHeaders() });
+export async function fetchLedgerDropdown(purpose?: string): Promise<Array<{ id: number; ledger_code: string; ledger_name: string; group_name: string; nature: string; account_ref_id?: number | null; city?: string; mobile?: string; account_balance_inr?: number; account_fine_gold?: number; account_fine_silver?: number }>> {
+  const qs = purpose ? `?purpose=${encodeURIComponent(purpose)}` : '';
+  const res = await fetch(`/api/ledger/dropdown${qs}`, { headers: getAuthHeaders() });
   if (!res.ok) throw new Error('Failed to load ledger dropdown.');
   const json = await res.json();
   return json.data;

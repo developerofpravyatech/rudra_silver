@@ -110,41 +110,33 @@ export const CustomerAddPage: React.FC<CustomerAddPageProps> = ({ onBackToList }
       newErrors.Mobile = 'Mobile number is required.';
     }
 
-    // 4. Email validation (required if provided)
+    // 4. Email validation (optional, validate format if provided)
     if (formData.Email.trim()) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.Email.trim())) {
         newErrors.Email = 'Please enter a valid email address.';
       }
-    } else {
-      newErrors.Email = 'Email address is required.';
     }
 
-    // 5. PIN Code validation (required if provided)
+    // 5. PIN Code validation (optional, validate format if provided)
     if (formData.Pin.trim()) {
       if (!/^\d{6}$/.test(formData.Pin.trim())) {
         newErrors.Pin = 'PIN Code must be exactly 6 digits.';
       }
-    } else {
-      newErrors.Pin = 'PIN Code is required.';
     }
 
-    // 6. PAN Number validation (required if provided)
+    // 6. PAN Number validation (optional, validate format if provided)
     if (formData.PANNo.trim()) {
       if (!/^[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}$/.test(formData.PANNo.trim())) {
         newErrors.PANNo = 'PAN Number must be in format ABCDE1234F.';
       }
-    } else {
-      newErrors.PANNo = 'PAN Number is required.';
     }
 
-    // 7. Aadhaar Number validation (required if provided)
+    // 7. Aadhaar Number validation (optional, validate format if provided)
     if (formData.Aadhaar.trim()) {
       const cleanAadhaar = formData.Aadhaar.trim().replace(/\s+|-/g, '');
       if (!/^\d{12}$/.test(cleanAadhaar)) {
         newErrors.Aadhaar = 'Aadhaar Number must be exactly 12 digits.';
       }
-    } else {
-      newErrors.Aadhaar = 'Aadhaar Number is required.';
     }
 
     // 8. GST Number validation (required if provided)

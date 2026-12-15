@@ -11,6 +11,7 @@ $db->exec("SET time_zone = '+05:30'");
      echo $row[0] . PHP_EOL;
  }
 
+ 
  // Describe each relevant table
  echo PHP_EOL . "=== TABLE STRUCTURES ===" . PHP_EOL;
  $tables = ['sale_register', 'purchase_register', 'daily_balance', 'daily_transactions', 'ledger', 'ledger_postings', 'invoice_master', 'invoice_items', 'customers'];

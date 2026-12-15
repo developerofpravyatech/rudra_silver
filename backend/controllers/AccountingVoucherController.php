@@ -381,6 +381,12 @@ class AccountingVoucherController {
                     AccountingEngine::post($voucherId, $voucherType, $vDate, $entries, $data['narration'] ?? '');
                 } elseif ($voucherType !== 'PURCHASE') {
                     throw new \Exception("Unable to build balanced accounting entries for {$voucherType}.");
+                } else {
+                    $entries = [];
+                    self::applyPartyFine($entries, $data, $voucherType);
+                    if (!empty($entries)) {
+                        AccountingEngine::post($voucherId, $voucherType, $vDate, $entries, $data['narration'] ?? '');
+                    }
                 }
             }
 
@@ -511,8 +517,8 @@ class AccountingVoucherController {
                 AccountingEngine::post($id, $voucherType, $vDate, $normalized, $data['narration'] ?? '');
             } else {
                 $entries = self::buildAutoEntries($voucherType, array_merge($data, ['account_id' => $accId, 'amount' => $amount]), $db);
+                self::applyPartyFine($entries, $data, $voucherType);
                 if (!empty($entries)) {
-                    self::applyPartyFine($entries, $data, $voucherType);
                     AccountingEngine::post($id, $voucherType, $vDate, $entries, $data['narration'] ?? '');
                 }
             }
@@ -702,7 +708,17 @@ class AccountingVoucherController {
                 }
             }
         }
-        if ($target === null) return;
+        if ($target === null) {
+            $entries[] = [
+                'ledger_id'   => $supplierLedgerId,
+                'debit'       => 0,
+                'credit'      => 0,
+                'fine_gold'   => $fineGold,
+                'fine_silver' => $fineSilver,
+                'narration'   => $data['narration'] ?? '',
+            ];
+            return;
+        }
 
         $entries[$target]['fine_gold'] = $fineGold;
         $entries[$target]['fine_silver'] = $fineSilver;

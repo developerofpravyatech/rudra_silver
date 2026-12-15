@@ -222,9 +222,60 @@ class Ledger {
     public static function getAllForDropdown(): array {
         $db = Database::getConnection();
         return $db->query("
-            SELECT l.id, l.ledger_code, l.ledger_name, l.group_id, ag.name AS group_name, ag.nature
-            FROM ledgers l LEFT JOIN account_groups ag ON ag.id = l.group_id
+            SELECT l.id, l.ledger_code, l.ledger_name, l.group_id, ag.name AS group_name, ag.nature,
+                   l.account_ref_id, l.city, l.mobile,
+                   COALESCE(a.balance_inr, 0) AS account_balance_inr,
+                   COALESCE(a.balance_fine_gold, 0) AS account_fine_gold,
+                   COALESCE(a.balance_fine_silver, 0) AS account_fine_silver
+            FROM ledgers l
+            LEFT JOIN account_groups ag ON ag.id = l.group_id
+            LEFT JOIN accounts a ON a.id = l.account_ref_id
             WHERE l.status = 'ACTIVE'
+            ORDER BY l.ledger_name ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Fetch eligible Purchase Party ledgers (Suppliers, Karigars, Old Silver suppliers)
+     * without loading Customer Master records. Syncs any unlinked active SUPPLIER/KARIGAR
+     * accounts into `ledgers` without creating duplicates.
+     */
+    public static function getPurchasePartiesForDropdown(): array {
+        $db = Database::getConnection();
+        $unsynced = $db->query("
+            SELECT a.id
+            FROM accounts a
+            WHERE a.is_active = 1
+              AND a.account_type IN ('SUPPLIER', 'KARIGAR')
+              AND NOT EXISTS (
+                  SELECT 1 FROM ledgers l
+                  WHERE (l.account_ref_id = a.id OR LOWER(TRIM(l.ledger_name)) = LOWER(TRIM(a.name)))
+                    AND l.status != 'DELETED'
+              )
+        ")->fetchAll(PDO::FETCH_COLUMN);
+
+        foreach ($unsynced as $accId) {
+            \Services\PartyLedgerSync::syncAccount((int)$accId);
+        }
+
+        return $db->query("
+            SELECT l.id, l.ledger_code, l.ledger_name, l.group_id, ag.name AS group_name, ag.nature,
+                   l.account_ref_id, l.city, l.mobile,
+                   COALESCE(a.balance_inr, 0) AS account_balance_inr,
+                   COALESCE(a.balance_fine_gold, 0) AS account_fine_gold,
+                   COALESCE(a.balance_fine_silver, 0) AS account_fine_silver
+            FROM ledgers l
+            LEFT JOIN account_groups ag ON ag.id = l.group_id
+            LEFT JOIN accounts a ON a.id = l.account_ref_id
+            WHERE l.status = 'ACTIVE'
+              AND (
+                  LOWER(COALESCE(ag.name, '')) LIKE '%supplier%'
+                  OR LOWER(COALESCE(ag.name, '')) LIKE '%creditor%'
+                  OR LOWER(COALESCE(ag.name, '')) LIKE '%karigar%'
+                  OR LOWER(COALESCE(ag.name, '')) LIKE '%artisan%'
+                  OR LOWER(COALESCE(ag.name, '')) LIKE '%old silver%'
+                  OR a.account_type IN ('SUPPLIER', 'KARIGAR')
+              )
             ORDER BY l.ledger_name ASC
         ")->fetchAll(PDO::FETCH_ASSOC);
     }

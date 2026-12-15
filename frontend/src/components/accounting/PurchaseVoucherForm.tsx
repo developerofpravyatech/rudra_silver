@@ -20,10 +20,12 @@ import {
   Upload,
   BookOpen,
   Ban,
+  Eye,
+  MessageCircle,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { notify, confirmDelete } from '../../utils/notify';
-import { printPurchaseVoucherPdf } from '../../utils/reportPdf';
+import { buildPurchaseVoucherPdf, type PurchaseVoucherPdfData } from '../../utils/reportPdf';
 import { focusFirstError } from '../../utils/validation';
 import { PurchaseMaterialEntryModal, type MaterialEntryRow } from './PurchaseMaterialEntryModal';
 import { PurchasePaymentModal, type PaymentEntryRow } from './PurchasePaymentModal';
@@ -51,6 +53,7 @@ import {
   deleteAccountingVoucher,
   cancelAccountingVoucherInvoice,
   fetchAccountingVoucherById,
+  whatsappShareDocument,
   type LedgerBalanceResult,
   type LedgerBookEntry,
 } from '../../services/api';
@@ -61,6 +64,7 @@ interface LedgerOption {
   ledger_code: string;
   ledger_name: string;
   group_name: string;
+  account_ref_id?: number | null;
   account_type?: string;
   mobile?: string;
   city?: string;
@@ -79,6 +83,13 @@ interface VoucherRow {
   narration: string;
 }
 
+export interface LessEntryRow {
+  remarks: string;
+  qty: string;
+  pc_wt: string;
+  wt: string;
+}
+
 export interface PurchaseItemRow {
   type: string;
   item_id: number;
@@ -87,6 +98,7 @@ export interface PurchaseItemRow {
   pieces: string;
   gross_weight: string;
   less_weight: string;
+  less_details?: LessEntryRow[];
   net_weight: string;
   unit: string;
   tunch: string;
@@ -267,7 +279,7 @@ const SearchablePartySelect: React.FC<{
           </div>
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
             {filtered.length === 0 ? (
-              <div className="p-3 text-center text-xs text-slate-400">No matching accounts found</div>
+              <div className="p-3 text-center text-xs text-slate-400">No Records Found</div>
             ) : (
               filtered.map((opt) => (
                 <button
@@ -333,6 +345,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   // Master data
   const [branches, setBranches] = useState<Array<{ id: number; code: string; name: string; phone?: string }>>([]);
   const [ledgerOptions, setLedgerOptions] = useState<LedgerOption[]>([]);
+  const [purchasePartyOptions, setPurchasePartyOptions] = useState<LedgerOption[]>([]);
   const [itemOptions, setItemOptions] = useState<ItemRecord[]>([]);
   const [unitOptions, setUnitOptions] = useState<Array<{ id: number; code: string; name: string }>>([{ id: 1, code: 'GMS', name: 'Grams' }, { id: 2, code: 'GM', name: 'Gram' }, { id: 3, code: 'WT', name: 'Weight' }]);
   const [paymentModes, setPaymentModes] = useState<string[]>(['CASH', 'CARD', 'CHEQUE', 'UPI', 'ONLINE', 'OTHER']);
@@ -352,6 +365,84 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const [receiptEntries, setReceiptEntries] = useState<PaymentEntryRow[]>([]);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentEntries, setPaymentEntries] = useState<PaymentEntryRow[]>([]);
+
+  // 5. Purchase Bill Preview Popup
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<PurchaseVoucherPdfData | null>(null);
+  const [waSending, setWaSending] = useState(false);
+
+  // 6. Manual Less Entry Popup (per Purchase Item row)
+  const [lessModalOpen, setLessModalOpen] = useState(false);
+  const [lessTargetRowIdx, setLessTargetRowIdx] = useState<number | null>(null);
+  const [lessDraftRows, setLessDraftRows] = useState<LessEntryRow[]>([]);
+
+  const createBlankLessRow = (): LessEntryRow => ({
+    remarks: '',
+    qty: '',
+    pc_wt: '',
+    wt: '0.000',
+  });
+
+  const openLessModalForRow = (idx: number) => {
+    const targetRow = purchaseItems[idx];
+    const existing = targetRow?.less_details;
+    setLessTargetRowIdx(idx);
+    setLessDraftRows(
+      existing && existing.length > 0
+        ? existing.map((r) => ({ ...r }))
+        : [createBlankLessRow()]
+    );
+    setLessModalOpen(true);
+  };
+
+  const handleLessDraftChange = (rowIdx: number, field: 'remarks' | 'qty' | 'pc_wt', val: string) => {
+    if ((field === 'qty' || field === 'pc_wt') && val !== '' && !/^\d*\.?\d{0,4}$/.test(val)) {
+      return;
+    }
+    setLessDraftRows((prev) =>
+      prev.map((r, i) => {
+        if (i !== rowIdx) return r;
+        const next = { ...r, [field]: val };
+        const q = parseFloat(next.qty) || 0;
+        const pw = parseFloat(next.pc_wt) || 0;
+        next.wt = (q * pw).toFixed(3);
+        return next;
+      })
+    );
+  };
+
+  const handleSaveLessModal = () => {
+    if (lessTargetRowIdx === null) {
+      setLessModalOpen(false);
+      return;
+    }
+    const cleaned = lessDraftRows.filter(
+      (r) => r.remarks.trim() !== '' || (parseFloat(r.qty) || 0) > 0 || (parseFloat(r.pc_wt) || 0) > 0
+    );
+    const totalLessWt = cleaned.reduce((s, r) => s + (parseFloat(r.wt) || 0), 0);
+
+    setPurchaseItems((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== lessTargetRowIdx) return item;
+        return recalcPurchaseItem({
+          ...item,
+          less_weight: totalLessWt.toFixed(3),
+          less_details: cleaned,
+        });
+      })
+    );
+    setLessModalOpen(false);
+    setLessTargetRowIdx(null);
+  };
+
+  const handleCancelLessModal = () => {
+    setLessModalOpen(false);
+    setLessTargetRowIdx(null);
+  };
+
+  const lessDraftTotalQty = lessDraftRows.reduce((s, r) => s + (parseFloat(r.qty) || 0), 0);
+  const lessDraftTotalWt = lessDraftRows.reduce((s, r) => s + (parseFloat(r.wt) || 0), 0);
 
   // 5. Adjustments (3-Adjust, 6-Gold Bhav, 7-Silver Bhav, 8-Transfer, 9-Balance Adjust, 10-Commission) & Final Amount (F3)
   const [adjustments, setAdjustments] = useState<VoucherAdjustmentItem[]>([]);
@@ -408,8 +499,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   useEffect(() => {
     const loadMasters = async () => {
       try {
-        const [leds, accsRes, branchList, seriesRes, metaRes, itemsRes] = await Promise.all([
+        const [leds, purchaseLeds, accsRes, branchList, seriesRes, metaRes, itemsRes] = await Promise.all([
           fetchLedgerDropdown(),
+          fetchLedgerDropdown('purchase').catch(() => []),
           fetch('/api/v1/accounts?limit=200', {
             headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
           }).then((r) => r.json()).catch(() => []),
@@ -423,23 +515,28 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         const accByName = new Map<string, any>();
         accList.forEach((a) => { if (a.name) accByName.set(String(a.name).toLowerCase(), a); });
 
-        const merged: LedgerOption[] = (Array.isArray(leds) ? leds : []).map((l: any) => {
+        const mapLedgerOption = (l: any): LedgerOption => {
           const acc = accByName.get(String(l.ledger_name || '').toLowerCase());
           return {
             id: Number(l.id),
             ledger_code: l.ledger_code || '',
             ledger_name: l.ledger_name || '',
             group_name: l.group_name || '',
+            account_ref_id: l.account_ref_id ?? acc?.id ?? null,
             account_type: acc?.account_type,
-            mobile: acc?.mobile,
-            city: acc?.city,
-            account_balance_inr: acc ? Number(acc.balance_inr || 0) : undefined,
-            account_fine_gold: acc ? Number(acc.balance_fine_gold || 0) : undefined,
-            account_fine_silver: acc ? Number(acc.balance_fine_silver || 0) : undefined,
+            mobile: l.mobile || acc?.mobile,
+            city: l.city || acc?.city,
+            account_balance_inr: l.account_balance_inr !== undefined ? Number(l.account_balance_inr) : (acc ? Number(acc.balance_inr || 0) : undefined),
+            account_fine_gold: l.account_fine_gold !== undefined ? Number(l.account_fine_gold) : (acc ? Number(acc.balance_fine_gold || 0) : undefined),
+            account_fine_silver: l.account_fine_silver !== undefined ? Number(l.account_fine_silver) : (acc ? Number(acc.balance_fine_silver || 0) : undefined),
           };
-        });
+        };
+
+        const merged: LedgerOption[] = (Array.isArray(leds) ? leds : []).map(mapLedgerOption);
+        const mergedPurchaseParties: LedgerOption[] = (Array.isArray(purchaseLeds) ? purchaseLeds : []).map(mapLedgerOption);
 
         setLedgerOptions(merged);
+        setPurchasePartyOptions(mergedPurchaseParties);
         setBranches(branchList.length > 0 ? branchList : [{ id: 1, code: 'HO-RAJ', name: 'Rudra Silver Head Office' }]);
         if (seriesRes.data.length > 0) setSeriesOptions(seriesRes.data);
         if (metaRes.units.length > 0) setUnitOptions(metaRes.units);
@@ -789,6 +886,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     .reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
   const itemSilverGross = Math.max(0, itemGrossTotal - itemGoldGross);
 
+  const itemGoldNet = purchaseItems
+    .filter((r) => {
+      const it = itemOptions.find((o) => Number(o.id) === r.item_id);
+      return String((it as any)?.metal_type || r.item_name || '').toUpperCase().includes('GOLD');
+    })
+    .reduce((s, r) => s + (parseFloat(r.net_weight) || 0), 0);
+  const itemSilverNet = Math.max(0, itemNetTotal - itemGoldNet);
+
   const itemGoldFine = purchaseItems
     .filter((r) => {
       const it = itemOptions.find((o) => Number(o.id) === r.item_id);
@@ -1086,6 +1191,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     if (!date) errs.date = 'This field is required.';
     if (!series.trim()) errs.series = 'This field is required.';
     if (!voucherNo || voucherNo <= 0) errs.voucherNo = 'Bill No. must be greater than zero.';
+    const selectedAccountId = targetRows.find((r) => r.type === 'Cr' && r.ledger_id > 0)?.ledger_id || 0;
+    if (selectedAccountId <= 0) errs.account = 'Please select a valid Purchase Account.';
 
     for (let i = 0; i < purchaseItems.length; i++) {
       const it = purchaseItems[i];
@@ -1180,7 +1287,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         }));
 
       const trimmedSeries = series.trim().toUpperCase();
-      const supplierLedgerFromGrid = effectiveRows.find((r) => r.type === 'Cr' && r.ledger_id > 0)?.ledger_id || 0;
+      const groupOfLedger = (id: number) => ledgerOptions.find((l) => l.id === id)?.group_name;
+      const supplierLedgerFromGrid =
+        effectiveRows.find((r) => r.type === 'Cr' && r.ledger_id > 0 && !isNominalLedgerGroup(groupOfLedger(r.ledger_id)))?.ledger_id
+        || effectiveRows.find((r) => r.type === 'Cr' && r.ledger_id > 0)?.ledger_id
+        || 0;
+      const supplierOptForSave =
+        purchasePartyOptions.find((l) => l.id === supplierLedgerFromGrid)
+        || ledgerOptions.find((l) => l.id === supplierLedgerFromGrid);
       const payload: any = {
         voucher_type: 'PURCHASE',
         voucher_date: date,
@@ -1189,6 +1303,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         branch_id: branchId,
         is_pdc: isFinalVoucher ? 1 : 0,
         credit_days: creditDays,
+        account_id: supplierOptForSave?.account_ref_id || null,
         supplier_ledger_id: supplierLedgerFromGrid || null,
         party_fine_gold: Number(partyFineGoldEffect.toFixed(3)),
         party_fine_silver: Number(partyFineSilverEffect.toFixed(3)),
@@ -1434,7 +1549,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     }
   };
 
-  const handlePrint = async () => {
+  const buildCurrentPurchasePdfData = async (): Promise<PurchaseVoucherPdfData> => {
     const groupOf = (id: number) => ledgerOptions.find((l) => l.id === id)?.group_name;
     const supplierRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0 && !isNominalLedgerGroup(groupOf(r.ledger_id)))
       || rows.find((r) => r.ledger_id > 0 && !isNominalLedgerGroup(groupOf(r.ledger_id)))
@@ -1513,7 +1628,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       }
     }
 
-    printPurchaseVoucherPdf({
+    return {
       company_name: 'RUDRA SILVER ORNAMENTS',
       company_phone: voucherMeta.branch_phone || currentBranch?.phone || '9876543210',
       supplier_name: supplierOpt?.ledger_name || supplierRow?.ledger_name || '—',
@@ -1537,7 +1652,74 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         fine_silver: netBalSilver,
         prev_silver: prevSilverBal,
       },
-    });
+    };
+  };
+
+  const handleOpenPreview = async () => {
+    setPreviewOpen(true);
+    setPreviewLoading(true);
+    try {
+      const data = await buildCurrentPurchasePdfData();
+      setPreviewData(data);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handlePreviewDownloadPdf = () => {
+    if (!previewData) return;
+    const doc = buildPurchaseVoucherPdf(previewData);
+    doc.save(`Purchase_${previewData.series || 'PURCHASE'}_${previewData.voucher_no}.pdf`);
+  };
+
+  const handlePreviewPrint = () => {
+    if (!previewData) return;
+    window.print();
+  };
+
+  const handlePreviewWhatsApp = async () => {
+    if (!previewData) return;
+    let to = String(previewData.supplier_phone || '').trim();
+    if (!to) {
+      const prompt = await Swal.fire({
+        title: 'Recipient WhatsApp Number',
+        input: 'tel',
+        inputLabel: 'Enter 10-digit mobile number (e.g. 9876543210)',
+        inputPlaceholder: '9876543210',
+        showCancelButton: true,
+        confirmButtonText: 'Send on WhatsApp',
+        confirmButtonColor: '#059669',
+        inputValidator: (val) => {
+          const digits = (val || '').replace(/\D/g, '');
+          if (digits.length < 10) return 'Please enter a valid 10-digit mobile number.';
+          return null;
+        },
+      });
+      if (!prompt.isConfirmed || !prompt.value) return;
+      to = String(prompt.value).replace(/\D/g, '');
+    }
+
+    setWaSending(true);
+    try {
+      const doc = buildPurchaseVoucherPdf(previewData);
+      const pdfBase64 = doc.output('datauristring').split(',')[1] || '';
+      const msg = `Rudra Silver Purchase Bill #${previewData.voucher_no} (${previewData.series || 'PURCHASE'}) | Party: ${previewData.supplier_name} | Bill Amount: Rs.${effectiveVoucherTotal.toFixed(2)}`;
+      const res = await whatsappShareDocument({
+        to,
+        message: msg,
+        pdfBase64,
+        fileName: `Purchase_${previewData.series || 'PURCHASE'}_${previewData.voucher_no}.pdf`,
+      });
+      if (res.success) {
+        notify.success(res.message || 'Purchase bill PDF sent via WhatsApp.');
+      } else {
+        notify.error(new Error(res.message || 'WhatsApp send failed.'), 'WhatsApp send failed.');
+      }
+    } catch (err: any) {
+      notify.error(err, 'Failed to share purchase bill on WhatsApp.');
+    } finally {
+      setWaSending(false);
+    }
   };
 
   if (fetchLoading) {
@@ -1657,15 +1839,32 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             {/* Header row 2: Account / New A/c / Cash A/c / Final Voucher / Prev-Next / Narration */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-start">
               <div className="lg:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Account</label>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Account <span className="text-rose-500">*</span></label>
                 <div className="flex gap-1.5">
-                  <SearchablePartySelect
-                    value={rows.find((r) => r.type === 'Cr')?.ledger_id || 0}
-                    options={ledgerOptions.filter((l) => !isNominalLedgerGroup(l.group_name))}
-                    onChange={(id) => { const crIdx = rows.findIndex((r) => r.type === 'Cr'); if (crIdx >= 0) handlePartyChange(crIdx, id); }}
-                  />
-
+                  {(() => {
+                    const selectedCrId = rows.find((r) => r.type === 'Cr')?.ledger_id || 0;
+                    const baseOpts = purchasePartyOptions.length > 0
+                      ? purchasePartyOptions
+                      : ledgerOptions.filter((l) => !isNominalLedgerGroup(l.group_name));
+                    const selectedFromAll = selectedCrId > 0 && !baseOpts.some((o) => o.id === selectedCrId)
+                      ? ledgerOptions.find((l) => l.id === selectedCrId)
+                      : undefined;
+                    const accountSelectOptions = selectedFromAll ? [selectedFromAll, ...baseOpts] : baseOpts;
+                    return (
+                      <SearchablePartySelect
+                        value={selectedCrId}
+                        options={accountSelectOptions}
+                        hasError={Boolean(fieldErrors.account)}
+                        onChange={(id) => {
+                          const crIdx = rows.findIndex((r) => r.type === 'Cr');
+                          if (crIdx >= 0) handlePartyChange(crIdx, id);
+                          setFieldErrors((fe) => { const n = { ...fe }; delete n.account; return n; });
+                        }}
+                      />
+                    );
+                  })()}
                 </div>
+                {fieldErrors.account && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.account}</p>}
               </div>
 
               <div className="flex items-end">
@@ -1684,12 +1883,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
             {(() => {
               const supRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0);
-              const supOpt = supRow ? ledgerOptions.find((l) => l.id === supRow.ledger_id) : undefined;
+              const supOpt = supRow
+                ? (purchasePartyOptions.find((l) => l.id === supRow.ledger_id) || ledgerOptions.find((l) => l.id === supRow.ledger_id))
+                : undefined;
               if (!supOpt) return null;
               return (
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/5 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span><strong className="text-slate-700 dark:text-slate-200">Supplier:</strong> {supOpt.ledger_name}</span>
-                  <span><strong className="text-slate-700 dark:text-slate-200">Group:</strong> {supOpt.group_name}</span>
+                  <span><strong className="text-slate-700 dark:text-slate-200">Account:</strong> {supOpt.ledger_name}</span>
+                  <span><strong className="text-slate-700 dark:text-slate-200">Group#:</strong> {supOpt.group_name}</span>
                   {(voucherMeta.account_city || supOpt.city) && <span><strong className="text-slate-700 dark:text-slate-200">City:</strong> {voucherMeta.account_city || supOpt.city}</span>}
                   {(voucherMeta.account_mobile || supOpt.mobile) && <span><strong className="text-slate-700 dark:text-slate-200">Phone:</strong> {voucherMeta.account_mobile || supOpt.mobile}</span>}
                 </div>
@@ -1752,9 +1953,19 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   {purchaseItems.map((it, idx) => (
                     <tr key={idx} className="hover:bg-blue-50/30 dark:hover:bg-white/[0.02] transition-colors">
                       <td className="px-1.5 py-2">
-                        <select value={it.type || 'P'} onChange={(e) => handlePurchaseItemField(idx, 'type', e.target.value)}
-                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                        <select
+                          value={it.type || 'P'}
+                          onChange={(e) => {
+                            if (e.target.value === 'L') {
+                              openLessModalForRow(idx);
+                              return;
+                            }
+                            handlePurchaseItemField(idx, 'type', e.target.value);
+                          }}
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        >
                           <option value="P">P</option>
+                          <option value="L">Less</option>
                         </select>
                       </td>
                       <td className="px-1.5 py-2">
@@ -1777,8 +1988,18 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                           className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
                       </td>
                       <td className="px-1.5 py-2">
-                        <input type="text" value={it.less_weight} onChange={(e) => handlePurchaseItemField(idx, 'less_weight', e.target.value)} placeholder="0.000"
-                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                        <div className="flex items-center gap-1">
+                          <input type="text" value={it.less_weight} onChange={(e) => handlePurchaseItemField(idx, 'less_weight', e.target.value)} placeholder="0.000"
+                            className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+                          <button
+                            type="button"
+                            onClick={() => openLessModalForRow(idx)}
+                            title="Manual Less Entry (BOX / BAG)"
+                            className="h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 hover:bg-blue-50 dark:hover:bg-blue-500/15 text-[10px] font-bold text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer"
+                          >
+                            {it.less_details && it.less_details.length > 0 ? `L(${it.less_details.length})` : 'L'}
+                          </button>
+                        </div>
                       </td>
                       <td className="px-1.5 py-2">
                         <input type="text" readOnly value={it.net_weight}
@@ -1894,8 +2115,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 <tbody className="divide-y divide-slate-100 dark:divide-white/5 font-mono">
                   <tr className="bg-amber-50/40 dark:bg-amber-500/[0.04]">
                     <td className="py-1.5 px-2 font-sans font-semibold text-slate-700 dark:text-slate-200">Total Pur</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemGoldFine.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemSilverFine.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemGoldNet.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemSilverNet.toFixed(3)}</td>
                     <td className="py-1.5 px-2 text-right font-bold text-slate-900 dark:text-slate-100">{grossVoucherTotal.toFixed(2)}</td>
                   </tr>
                   <tr>
@@ -1908,8 +2129,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                     <td className="py-1.5 px-2 font-sans font-semibold text-amber-700 dark:text-amber-400">
                       Bal. [{partyPrevEntry.ref ? `${partyPrevEntry.ref}-` : ''}{shortDate(partyPrevEntry.date) || (date ? date.split('-').reverse().join('/') : '—')}]
                     </td>
-                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevGoldBal.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevSilverBal.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevGoldBal.toFixed(3)} {prevGoldBal !== 0 && <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevGoldBal)})</span>}</td>
+                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevSilverBal.toFixed(3)} {prevSilverBal !== 0 && <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevSilverBal)})</span>}</td>
                     <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{prevSignedAmt.toFixed(2)} <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevSignedAmt)})</span></td>
                   </tr>
                   {/* ADD / LESS / ROUND OFF Grid */}
@@ -1960,9 +2181,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   ))}
                   <tr className="bg-slate-50/70 dark:bg-white/[0.02]">
                     <td className="py-1.5 px-2 font-sans font-semibold text-slate-700 dark:text-slate-200">Bill Total</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{billGoldTotal > 0 ? (-billGoldTotal).toFixed(3) : billGoldTotal.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{billSilverTotal > 0 ? (-billSilverTotal).toFixed(3) : billSilverTotal.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{effectiveVoucherTotal > 0 ? (-effectiveVoucherTotal).toFixed(2) : effectiveVoucherTotal.toFixed(2)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{signedBillGold.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{signedBillSilver.toFixed(3)}</td>
+                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{signedBillAmt.toFixed(2)}</td>
                   </tr>
 
                   <tr>
@@ -1973,8 +2194,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   </tr>
                   <tr className="bg-indigo-50/50 dark:bg-indigo-500/10 border-t-2 border-slate-200 dark:border-white/10">
                     <td className="py-2 px-2 font-sans font-bold text-slate-900 dark:text-white">Net Balance</td>
-                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalGold.toFixed(3)}</td>
-                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalSilver.toFixed(3)}</td>
+                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalGold.toFixed(3)} {netBalGold !== 0 && <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalGold)})</span>}</td>
+                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalSilver.toFixed(3)} {netBalSilver !== 0 && <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalSilver)})</span>}</td>
                     <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalAmt.toFixed(2)} <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalAmt)})</span></td>
                   </tr>
 
@@ -2104,9 +2325,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   </button>
                 )}
 
-                <button type="button" onClick={handlePrint} disabled={effectiveVoucherTotal <= 0 && itemFineTotal <= 0 && activePurchaseRows.length === 0}
+                <button type="button" onClick={handleOpenPreview} disabled={effectiveVoucherTotal <= 0 && itemFineTotal <= 0 && activePurchaseRows.length === 0}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40 cursor-pointer">
-                  <Printer className="w-3.5 h-3.5" /> Print
+                  <Eye className="w-3.5 h-3.5" /> Preview
                 </button>
 
                 <button type="button" onClick={(e) => void handleSave(e)} disabled={saving || voucherStatus === 'CANCELLED'}
@@ -2226,6 +2447,461 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           }}
           onCancel={() => setFinalAmountModalOpen(false)}
         />
+
+        {lessModalOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+            onClick={handleCancelLessModal}
+          >
+            <div
+              className="bg-white dark:bg-[#141822] rounded-2xl shadow-2xl border border-slate-200 dark:border-white/10 max-w-xl w-full overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a1f2e]">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Manual Less Entry
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Enter BOX, BAG, or other less weights (Wt. = Qty × Pc.Wt.)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelLessModal}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
+                  aria-label="Close less modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4">
+                <div className="overflow-x-auto border border-slate-200 dark:border-white/10 rounded-xl">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-50 dark:bg-white/[0.04] border-b border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300">
+                      <tr>
+                        <th className="px-2.5 py-2 text-left font-semibold">Remarks</th>
+                        <th className="px-2.5 py-2 text-right font-semibold w-24">Qty</th>
+                        <th className="px-2.5 py-2 text-right font-semibold w-28">Pc.Wt.</th>
+                        <th className="px-2.5 py-2 text-right font-semibold w-28">Wt.</th>
+                        <th className="px-2 py-2 text-center font-semibold w-10"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                      {lessDraftRows.map((row, rIdx) => (
+                        <tr key={rIdx} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02]">
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.remarks}
+                              onChange={(e) => handleLessDraftChange(rIdx, 'remarks', e.target.value)}
+                              placeholder="e.g. BOX, BAG"
+                              autoFocus={rIdx === lessDraftRows.length - 1}
+                              className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.qty}
+                              onChange={(e) => handleLessDraftChange(rIdx, 'qty', e.target.value)}
+                              placeholder="0.000"
+                              className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.pc_wt}
+                              onChange={(e) => handleLessDraftChange(rIdx, 'pc_wt', e.target.value)}
+                              placeholder="0.0000"
+                              className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              readOnly
+                              value={row.wt}
+                              className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/[0.04] text-right font-mono text-xs font-semibold text-slate-700 dark:text-slate-200"
+                            />
+                          </td>
+                          <td className="px-1.5 py-1.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLessDraftRows((prev) =>
+                                  prev.length <= 1 ? [createBlankLessRow()] : prev.filter((_, i) => i !== rIdx)
+                                );
+                              }}
+                              title="Delete row"
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-slate-50/90 dark:bg-white/[0.04] border-t border-slate-200 dark:border-white/10 font-bold text-xs">
+                      <tr>
+                        <td className="px-2.5 py-2 text-slate-600 dark:text-slate-300">Total</td>
+                        <td className="px-2.5 py-2 text-right font-mono text-slate-900 dark:text-white">
+                          {lessDraftTotalQty.toFixed(3)}
+                        </td>
+                        <td className="px-2.5 py-2" />
+                        <td className="px-2.5 py-2 text-right font-mono text-indigo-700 dark:text-indigo-300">
+                          {lessDraftTotalWt.toFixed(3)}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                <div className="flex items-center justify-between mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setLessDraftRows((prev) => [...prev, createBlankLessRow()])}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Row
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCancelLessModal}
+                      className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveLessModal}
+                      className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" /> Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {previewOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            onClick={() => setPreviewOpen(false)}
+          >
+            <style>{`
+              @media print {
+                body * { visibility: hidden !important; }
+                #purchase-bill-print-area, #purchase-bill-print-area * { visibility: visible !important; }
+                #purchase-bill-print-area {
+                  position: fixed !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  margin: 0 !important;
+                  padding: 16px !important;
+                  background: #ffffff !important;
+                  color: #000000 !important;
+                  box-shadow: none !important;
+                  border: none !important;
+                }
+              }
+            `}</style>
+            <div
+              className="bg-white dark:bg-[#141822] rounded-2xl shadow-2xl border border-slate-200 dark:border-white/10 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a1f2e]">
+                <div className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Purchase Bill — {series || 'PURCHASE M'} #{voucherNo || 'NEW'}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePreviewDownloadPdf}
+                    disabled={previewLoading || !previewData}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePreviewPrint}
+                    disabled={previewLoading || !previewData}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePreviewWhatsApp}
+                    disabled={previewLoading || !previewData || waSending}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    {waSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
+                    WhatsApp
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewOpen(false)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
+                    aria-label="Close preview"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Bill Body */}
+              <div className="overflow-y-auto p-5 bg-slate-100 dark:bg-[#0d1017]">
+                {previewLoading || !previewData ? (
+                  <div className="flex items-center justify-center py-16 text-slate-500 text-sm gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Loading purchase bill preview...
+                  </div>
+                ) : (
+                  <div
+                    id="purchase-bill-print-area"
+                    className="bg-white text-black mx-auto p-6 rounded-lg shadow-sm border border-slate-300 max-w-[820px] text-xs font-sans"
+                  >
+                    {/* Bill Header */}
+                    <div className="flex items-start justify-between border-b-2 border-black pb-2 mb-3">
+                      <div className="text-[11px] font-semibold">
+                        Ph: {previewData.company_phone || '9876543210'}
+                      </div>
+                      <div className="text-center flex-1">
+                        <div className="text-lg font-extrabold tracking-wide uppercase">
+                          {previewData.company_name || 'RUDRA SILVER ORNAMENTS'}
+                        </div>
+                        <div className="text-[11px] font-semibold uppercase text-slate-700">
+                          Purchase Voucher ({previewData.series || 'PURCHASE M'})
+                        </div>
+                      </div>
+                      <div className="text-right text-[11px] font-semibold">
+                        <div>Vou. No: {previewData.voucher_no}</div>
+                        <div>Date: {previewData.voucher_date}</div>
+                      </div>
+                    </div>
+
+                    {/* Supplier Box */}
+                    <div className="grid grid-cols-12 border border-black mb-3">
+                      <div className="col-span-8 p-2 border-r border-black">
+                        <div className="font-bold uppercase text-xs">{previewData.supplier_name || '—'}</div>
+                        {previewData.supplier_city && (
+                          <div className="text-[11px] uppercase">{previewData.supplier_city}</div>
+                        )}
+                        {previewData.supplier_phone && (
+                          <div className="text-[11px]">Ph # {previewData.supplier_phone}</div>
+                        )}
+                      </div>
+                      <div className="col-span-4 p-2 text-[11px] space-y-1">
+                        <div className="flex justify-between">
+                          <span className="font-bold">Series:</span>
+                          <span>{previewData.series || 'PURCHASE M'}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="font-bold">Vou. No.:</span>
+                          <span>{previewData.voucher_no}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="font-bold">Date:</span>
+                          <span>{previewData.voucher_date}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Items Table */}
+                    <table className="w-full border-collapse border border-black text-[11px] mb-3">
+                      <thead>
+                        <tr className="bg-slate-100 border-b border-black font-bold">
+                          <th className="border-r border-black px-1.5 py-1 text-center w-8">Sr</th>
+                          <th className="border-r border-black px-1.5 py-1 text-left">Description</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Gross Wt</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Less Wt</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Net Wt</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Tunch</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Wast.</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Pcs</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Labour</th>
+                          <th className="border-r border-black px-1.5 py-1 text-right">Fine/Silver</th>
+                          <th className="px-1.5 py-1 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {previewData.items.length === 0 ? (
+                          <tr>
+                            <td colSpan={11} className="text-center py-4 text-slate-500">
+                              No items entered.
+                            </td>
+                          </tr>
+                        ) : (
+                          previewData.items.map((it, idx) => (
+                            <tr key={idx} className="border-b border-slate-300">
+                              <td className="border-r border-black px-1.5 py-1 text-center">{idx + 1}</td>
+                              <td className="border-r border-black px-1.5 py-1 whitespace-pre-line font-medium">
+                                {it.description}
+                              </td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.gross_weight.toFixed(3)}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.less_weight.toFixed(3)}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.net_weight.toFixed(3)}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.tunch.toFixed(2)}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.wastage.toFixed(2)}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.pieces || ''}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right">{it.labour.toFixed(2)}</td>
+                              <td className="border-r border-black px-1.5 py-1 text-right font-semibold">{it.silver.toFixed(3)}</td>
+                              <td className="px-1.5 py-1 text-right font-semibold">{it.amount.toFixed(2)}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t border-black bg-slate-50 font-bold">
+                          <td colSpan={2} className="border-r border-black px-1.5 py-1 text-right">Total</td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {previewData.items.reduce((s, r) => s + r.gross_weight, 0).toFixed(3)}
+                          </td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {previewData.items.reduce((s, r) => s + r.less_weight, 0).toFixed(3)}
+                          </td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {previewData.items.reduce((s, r) => s + r.net_weight, 0).toFixed(3)}
+                          </td>
+                          <td colSpan={3} className="border-r border-black px-1.5 py-1" />
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {previewData.items.reduce((s, r) => s + r.labour, 0).toFixed(2)}
+                          </td>
+                          <td className="border-r border-black px-1.5 py-1 text-right">
+                            {previewData.items.reduce((s, r) => s + r.silver, 0).toFixed(3)}
+                          </td>
+                          <td className="px-1.5 py-1 text-right">
+                            {previewData.items.reduce((s, r) => s + r.amount, 0).toFixed(2)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+
+                    {/* Summary: Less / Tax / Bill Amount / Balances / Grand Total */}
+                    <div className="grid grid-cols-12 gap-3 text-[11px]">
+                      <div className="col-span-7 border border-black p-2 space-y-1">
+                        <div className="font-bold border-b border-slate-300 pb-0.5 mb-1">
+                          Balance &amp; Metal Summary
+                        </div>
+                        <div className="flex justify-between">
+                          <span>
+                            Prev. Bal. {previewData.bal_ref ? `(#${previewData.bal_ref})` : ''}{' '}
+                            {previewData.bal_date ? `(${previewData.bal_date})` : ''}:
+                          </span>
+                          <span className="font-semibold">
+                            {Number(previewData.ledger_balance?.opening_or_prev || 0).toFixed(2)}{' '}
+                            {previewData.ledger_balance?.opening_type || 'CR'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Prev. Silver:</span>
+                          <span className="font-semibold">{prevSilverBal.toFixed(3)} g</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Paid / Cash Paid:</span>
+                          <span className="font-semibold">{(totalPaid + finalCashPaid).toFixed(2)}</span>
+                        </div>
+                        {totalReceipt > 0 && (
+                          <div className="flex justify-between">
+                            <span>Receipt:</span>
+                            <span className="font-semibold">{totalReceipt.toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between border-t border-slate-300 pt-1 font-bold">
+                          <span>Net Closing Balance:</span>
+                          <span>
+                            {Math.abs(netBalAmt).toFixed(2)} {netBalAmt >= 0 ? 'DR' : 'CR'}
+                            {' | '}Silver: {netBalSilver.toFixed(3)} g
+                            {Math.abs(netBalGold) > 0.0005 ? ` | Gold: ${netBalGold.toFixed(3)} g` : ''}
+                          </span>
+                        </div>
+                        {previewData.narration && (
+                          <div className="pt-1 border-t border-slate-300">
+                            <span className="font-bold">Narration:</span> {previewData.narration}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-5 border border-black p-2 space-y-1">
+                        <div className="font-bold border-b border-slate-300 pb-0.5 mb-1">
+                          Bill &amp; Tax Breakdown
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Gross Amount:</span>
+                          <span className="font-semibold">{grossVoucherTotal.toFixed(2)}</span>
+                        </div>
+                        {returnSummary.amount > 0 && (
+                          <div className="flex justify-between">
+                            <span>Less Return:</span>
+                            <span>-{returnSummary.amount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {discountAmount > 0 && (
+                          <div className="flex justify-between">
+                            <span>Less Discount:</span>
+                            <span>-{discountAmount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {gridAddAmt !== 0 && (
+                          <div className="flex justify-between">
+                            <span>Add:</span>
+                            <span>+{gridAddAmt.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {gridLessAmt !== 0 && (
+                          <div className="flex justify-between">
+                            <span>Less:</span>
+                            <span>-{gridLessAmt.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {gridRoundAmt !== 0 && (
+                          <div className="flex justify-between">
+                            <span>Round Off:</span>
+                            <span>{gridRoundAmt >= 0 ? `+${gridRoundAmt.toFixed(2)}` : gridRoundAmt.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {hasManualBillTax && (
+                          <div className="flex justify-between">
+                            <span>Tax / Bill Tax Override:</span>
+                            <span className="font-semibold">{manualBillTaxValue.toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between border-t border-black pt-1 text-xs font-extrabold">
+                          <span>Bill Amount:</span>
+                          <span>₹ {effectiveVoucherTotal.toFixed(2)}</span>
+                        </div>
+                        {otherAdjustmentsAmt !== 0 && (
+                          <div className="flex justify-between">
+                            <span>Other Adjustments:</span>
+                            <span>{otherAdjustmentsAmt.toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between border-t border-slate-300 pt-1 text-xs font-extrabold">
+                          <span>Grand Total (Net):</span>
+                          <span>
+                            ₹ {Math.abs(netBalAmt).toFixed(2)} {netBalAmt >= 0 ? 'DR' : 'CR'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

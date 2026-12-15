@@ -1,2 +1,0 @@
-// Grep for dropdown patterns in the ERP codebase
-// This is a text file to store grep results

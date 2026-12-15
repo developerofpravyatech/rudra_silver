@@ -91,7 +91,11 @@ class LedgerController {
     }
 
     public static function dropdown(): void {
-        echo json_encode(['success' => true, 'data' => Ledger::getAllForDropdown()]);
+        $purpose = strtolower(trim((string)($_GET['purpose'] ?? '')));
+        $data = $purpose === 'purchase'
+            ? Ledger::getPurchasePartiesForDropdown()
+            : Ledger::getAllForDropdown();
+        echo json_encode(['success' => true, 'data' => $data]);
     }
 
     public static function filterOptions(): void {
