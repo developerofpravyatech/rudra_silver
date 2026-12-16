@@ -248,6 +248,7 @@ export interface ItemRecord {
   stock_method: string;
   tunch: number;
   default_item: string;
+  stock_id?: number | null;
   sale_on_mrp?: string;
   divide_by?: number;
   into_by?: number;

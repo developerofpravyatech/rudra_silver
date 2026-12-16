@@ -110,52 +110,57 @@ export const StockEditPage: React.FC<StockEditPageProps> = ({ onBackToList, reco
   const validate = (): string | null => {
     const errs: Record<string, string> = {};
 
-    if (!itemName.trim()) {
+    const trimmedItemName = itemName.trim();
+    if (!trimmedItemName) {
       errs.item_name = 'This field is required.';
     }
 
-    if (!unit.trim()) {
-      errs.unit = 'This field is required.';
-    }
+    const isExemptStockName = /^(silver\s*metal|rupa)$/i.test(trimmedItemName);
 
-    if (!pc.trim()) {
-      errs.pc = 'This field is required.';
-    }
+    if (!isExemptStockName) {
+      if (!unit.trim()) {
+        errs.unit = 'This field is required.';
+      }
 
-    if (!grossWeight.trim()) {
-      errs.gross_weight = 'This field is required.';
-    }
+      if (!pc.trim()) {
+        errs.pc = 'This field is required.';
+      }
 
-    if (!netWeight.trim()) {
-      errs.net_weight = 'This field is required.';
-    }
+      if (!grossWeight.trim()) {
+        errs.gross_weight = 'This field is required.';
+      }
 
-    if (!tunch.trim()) {
-      errs.tunch = 'This field is required.';
-    }
+      if (!netWeight.trim()) {
+        errs.net_weight = 'This field is required.';
+      }
 
-    if (!wastage.trim()) {
-      errs.wastage = 'This field is required.';
-    }
+      if (!tunch.trim()) {
+        errs.tunch = 'This field is required.';
+      }
 
-    if (!labourWeight.trim()) {
-      errs.labour_weight = 'This field is required.';
-    }
+      if (!wastage.trim()) {
+        errs.wastage = 'This field is required.';
+      }
 
-    if (!rate.trim()) {
-      errs.rate = 'This field is required.';
-    }
+      if (!labourWeight.trim()) {
+        errs.labour_weight = 'This field is required.';
+      }
 
-    if (!silverFine.trim()) {
-      errs.silver_fine = 'This field is required.';
-    }
+      if (!rate.trim()) {
+        errs.rate = 'This field is required.';
+      }
 
-    if (!total.trim()) {
-      errs.total = 'This field is required.';
-    }
+      if (!silverFine.trim()) {
+        errs.silver_fine = 'This field is required.';
+      }
 
-    if (!goldFine.trim()) {
-      errs.gold_fine = 'This field is required.';
+      if (!total.trim()) {
+        errs.total = 'This field is required.';
+      }
+
+      if (!goldFine.trim()) {
+        errs.gold_fine = 'This field is required.';
+      }
     }
 
     setFieldErrors(errs);

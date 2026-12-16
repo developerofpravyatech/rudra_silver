@@ -55,6 +55,7 @@ import { SilverRateModal } from './components/SilverRateModal';
 import { CategoryItemsModal } from './components/CategoryItemsModal';
 import { ItemModuleContainer } from './components/ItemModuleContainer';
 import { KarigarModulePage, KarigarAddPage, KarigarEditPage } from './components/karigar';
+import { AccountInfoPage } from './components/AccountInfoPage';
 import { AccountGroupListPage } from './components/accountGroup';
 import { LedgerListPage, LedgerFormPage, LedgerBookPage } from './components/ledger';
 import { AccountingVoucherListPage, AccountingVoucherForm, AccountingReportsPage, ReturnsPage } from './components/accounting';
@@ -122,6 +123,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     '/category-list': 'category-list',
     '/categories/add': 'category-add',
     '/customers': 'customers',
+    '/account-info': 'account-info',
     '/customers/add': 'customer-add',
     '/silver-rate': 'silver-rate',
     '/inventory': 'inventory',
@@ -156,6 +158,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     '/accounts': 'customers',
     '/accounting-vouchers': 'accounting-vouchers',
     '/accounting-vouchers/purchase': 'voucher-purchase',
+    '/accounting-vouchers/sale': 'voucher-sale',
     '/accounting-vouchers/receipt': 'voucher-receipt',
     '/accounting-vouchers/payment': 'voucher-payment',
     '/accounting-vouchers/contra': 'voucher-contra',
@@ -314,6 +317,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     'category-edit': 'Edit Category',
     'silver-rate': 'Silver Rate',
     customers: 'Customers',
+    'account-info': 'Account Info',
     inventory: 'Inventory',
     'stock-list': 'Stock List',
     'stock-add': 'Add Stock',
@@ -335,6 +339,7 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
     'party-ledgers': 'Party Ledgers',
     'accounting-vouchers': 'Accounting Vouchers',
     'voucher-purchase': 'Purchase Voucher',
+    'voucher-sale': 'Sale Voucher',
     'voucher-receipt': 'Receipt Voucher',
     'voucher-payment': 'Payment Voucher',
     'voucher-contra': 'Contra Voucher',
@@ -547,6 +552,25 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
           />
         );
       }
+
+      case 'account-info':
+        return (
+          <AccountInfoPage
+            onBackToDashboard={() => {
+              setActiveSidebarTab('dashboard');
+              setActiveTopTab('dashboard');
+              navigate('/');
+            }}
+            onNavigateCustomerAdd={() => {
+              setActiveSidebarTab('customer-add');
+              navigate('/customers/add');
+            }}
+            onNavigateCustomerEdit={(id) => {
+              setActiveSidebarTab('customer-edit');
+              navigate(`/customers/edit/${id}`);
+            }}
+          />
+        );
 
       case 'karigar':
         return (
@@ -1144,6 +1168,15 @@ const MainApp: React.FC<MainAppProps> = ({ currentUser, onLogout }) => {
         return (
           <AccountingVoucherForm
             voucherType="JOURNAL"
+            onBack={() => { setActiveSidebarTab('accounting-vouchers'); navigate('/accounting-vouchers'); }}
+            onSuccess={() => { setActiveSidebarTab('accounting-vouchers'); navigate('/accounting-vouchers'); }}
+          />
+        );
+
+      case 'voucher-sale':
+        return (
+          <AccountingVoucherForm
+            voucherType="SALE"
             onBack={() => { setActiveSidebarTab('accounting-vouchers'); navigate('/accounting-vouchers'); }}
             onSuccess={() => { setActiveSidebarTab('accounting-vouchers'); navigate('/accounting-vouchers'); }}
           />

@@ -23,8 +23,10 @@ import {
   fetchItemCategoriesApi,
   fetchItemPurityStampsApi,
   checkItemCodeDuplicateApi,
+  fetchStockStatusList,
 } from '../../services/api';
-import { CategoryOption, PurityStampOption } from '../../types';
+import { CategoryOption, PurityStampOption, StockStatusRecord } from '../../types';
+import { StockListSelect } from './StockListSelect';
 
 interface ItemEditPageProps {
   recordId: number;
@@ -37,6 +39,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
   // Dropdown options loaded from existing MySQL tables
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [stamps, setStamps] = useState<PurityStampOption[]>([]);
+  const [stockOptions, setStockOptions] = useState<StockStatusRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Form Data State organized into 8 sections (A to H)
@@ -48,6 +51,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
     name: '',
     default_stamp_id: 1,
     default_item: '',
+    stock_id: null as number | null,
     is_active: true,
 
     // B. Tax Information
@@ -151,11 +155,13 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
       fetchItemByIdApi(recordId),
       fetchItemCategoriesApi(),
       fetchItemPurityStampsApi(),
+      fetchStockStatusList({ all_records: true, limit: 5000 }).catch(() => ({ data: [] })),
     ])
-      .then(([item, cats, stmps]) => {
+      .then(([item, cats, stmps, stockRes]) => {
         if (!isMounted) return;
         setCategories(cats);
         setStamps(stmps);
+        setStockOptions(Array.isArray((stockRes as any)?.data) ? (stockRes as any).data : []);
         setOriginalCode(item.code);
 
         setFormData({
@@ -166,6 +172,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
           name: item.name || '',
           default_stamp_id: item.default_stamp_id || (stmps[0]?.id ?? 1),
           default_item: item.default_item || '',
+          stock_id: item.stock_id ? Number(item.stock_id) : null,
           is_active: item.is_active ?? true,
 
           // B. Tax Information
@@ -385,6 +392,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
       name: formData.name.trim(),
       default_stamp_id: Number(formData.default_stamp_id),
       default_item: formData.default_item.trim(),
+      stock_id: formData.stock_id || null,
       is_active: formData.is_active,
 
       // B. Tax Information
@@ -709,6 +717,15 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
                 onChange={(e) => handleChange('default_item', e.target.value)}
                 placeholder="e.g. Bombay Fancy Payal"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">Stock List</label>
+              <StockListSelect
+                value={formData.stock_id}
+                options={stockOptions}
+                onChange={(val) => handleChange('stock_id', val)}
               />
             </div>
 

@@ -17,11 +17,13 @@ const VOUCHER_TYPES: Array<{ type: AccountingVoucherType; label: string; color: 
   { type: 'RECEIPT', label: 'Receipt', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20' },
   { type: 'CONTRA', label: 'Contra', color: 'text-sky-700 dark:text-sky-400', bg: 'bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/20' },
   { type: 'JOURNAL', label: 'Journal', color: 'text-purple-700 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20' },
+  { type: 'SALE', label: 'Sale', color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20' },
   { type: 'PAYMENT', label: 'Payment', color: 'text-rose-700 dark:text-rose-400', bg: 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/20' },
 ];
 
 const TYPE_BADGE: Record<string, string> = {
   PURCHASE: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-400',
+  SALE: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400',
   RECEIPT: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400',
   PAYMENT: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-400',
   CONTRA: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-400',
@@ -30,6 +32,7 @@ const TYPE_BADGE: Record<string, string> = {
 
 const VOUCHER_TITLES: Record<string, string> = {
   PURCHASE: 'Purchase',
+  SALE: 'Sale',
   RECEIPT: 'Receipt',
   CONTRA: 'Contra',
   JOURNAL: 'Journal',
@@ -240,6 +243,15 @@ export const AccountingVoucherListPage: React.FC<Props> = ({ onAdd, onView, onBa
                 cardClass: 'bg-purple-50/70 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-400',
                 onOpen: () => onAdd('JOURNAL'),
                 onQuickAdd: () => onAdd('JOURNAL'),
+              },
+              {
+                key: 'SALE',
+                title: 'Sale',
+                subtitle: 'Sale Voucher',
+                icon: ShoppingBag,
+                cardClass: 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-400',
+                onOpen: () => onAdd('SALE'),
+                onQuickAdd: () => onAdd('SALE'),
               },
             ].map((item) => {
               const Icon = item.icon;

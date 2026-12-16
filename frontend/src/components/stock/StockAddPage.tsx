@@ -72,15 +72,19 @@ export const StockAddPage: React.FC<StockAddPageProps> = ({ onBackToList }) => {
       errs.item_name = 'This field is required.';
     }
 
+    const isExemptStockName = /^(silver\s*metal|rupa)$/i.test(trimmedItemName);
+
     const trimmedUnit = unit.trim();
-    if (!trimmedUnit) {
+    if (!trimmedUnit && !isExemptStockName) {
       errs.unit = 'This field is required.';
     }
 
     const checkField = (val: string, field: string) => {
       const trimmed = val.trim();
       if (!trimmed) {
-        errs[field] = 'This field is required.';
+        if (!isExemptStockName) {
+          errs[field] = 'This field is required.';
+        }
         return;
       }
       if (isNaN(Number(trimmed)) || !isFinite(Number(trimmed))) {

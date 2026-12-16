@@ -129,17 +129,20 @@ class Karigar {
             $isActive = (int)(bool)$data['is_active'];
         }
 
+        $groupId = !empty($data['group_id']) ? (int)$data['group_id'] : 3;
+
         $stmt = $pdo->prepare("INSERT INTO accounts
             (account_code, group_id, name, account_type, mobile, phone, email, address,
              city, state, balance_inr, balance_fine_gold, balance_fine_silver,
              default_labour_rate, permissible_loss_percent, credit_days, credit_limit_inr, is_active)
             VALUES
-            (:account_code, 3, :name, 'KARIGAR', :mobile, :phone, :email, :address,
+            (:account_code, :group_id, :name, 'KARIGAR', :mobile, :phone, :email, :address,
              :city, :state, :balance_inr, :balance_fine_gold, :balance_fine_silver,
              :default_labour_rate, :permissible_loss_percent, :credit_days, :credit_limit_inr, :is_active)");
 
         $stmt->execute([
             ':account_code'             => $code,
+            ':group_id'                 => $groupId,
             ':name'                     => $name,
             ':mobile'                   => $mobile,
             ':phone'                    => trim((string)($data['alternate_mobile'] ?? $data['phone'] ?? '')),
@@ -221,6 +224,9 @@ class Karigar {
         }
         if (array_key_exists('credit_days', $data)) $normalized['credit_days'] = (int)$data['credit_days'];
         if (array_key_exists('credit_limit_inr', $data)) $normalized['credit_limit_inr'] = (float)$data['credit_limit_inr'];
+        if (array_key_exists('group_id', $data) && !empty($data['group_id'])) {
+            $normalized['group_id'] = (int)$data['group_id'];
+        }
         if (array_key_exists('status', $data)) {
             $normalized['is_active'] = strcasecmp((string)$data['status'], 'Inactive') === 0 ? 0 : 1;
         } elseif (array_key_exists('is_active', $data)) {

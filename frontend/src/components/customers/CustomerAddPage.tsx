@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createCustomerApi, checkCustomerDuplicatesApi } from '../../services/api';
 import { showSuccessAlert, showErrorAlert, showValidationAlert } from '../../utils/alert';
+import { AccountGroupSelect } from '../common/AccountGroupSelect';
 
 interface CustomerAddPageProps {
   onBackToList?: () => void;
@@ -28,6 +29,7 @@ export const CustomerAddPage: React.FC<CustomerAddPageProps> = ({ onBackToList }
   // Form state
   const [formData, setFormData] = useState({
     Name: '',
+    group_id: null as number | null,
     Gender: 'Male' as 'Male' | 'Female' | 'Other',
     DOB: '',
     Married: false,
@@ -312,6 +314,7 @@ export const CustomerAddPage: React.FC<CustomerAddPageProps> = ({ onBackToList }
   const handleReset = () => {
     setFormData({
       Name: '',
+      group_id: null,
       Gender: 'Male' as 'Male' | 'Female' | 'Other',
       DOB: '',
       Married: false,
@@ -454,6 +457,17 @@ export const CustomerAddPage: React.FC<CustomerAddPageProps> = ({ onBackToList }
                   }`}
               />
               {errors.Name && <p className="text-[11px] text-red-500 mt-1">{errors.Name}</p>}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Account Group
+              </label>
+              <AccountGroupSelect
+                value={formData.group_id}
+                onChange={(gid) => setFormData((prev) => ({ ...prev, group_id: gid }))}
+                defaultGroupName="Sundry Debtors"
+              />
             </div>
 
             <div>

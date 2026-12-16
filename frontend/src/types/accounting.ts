@@ -73,7 +73,7 @@ export interface VoucherEntryItem {
   narration?: string;
 }
 
-export type AccountingVoucherType = 'RECEIPT' | 'PAYMENT' | 'CONTRA' | 'JOURNAL' | 'PURCHASE';
+export type AccountingVoucherType = 'SALE' | 'RECEIPT' | 'PAYMENT' | 'CONTRA' | 'JOURNAL' | 'PURCHASE';
 
 export interface AccountingVoucher {
   id: number;

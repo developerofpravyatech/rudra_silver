@@ -3,6 +3,7 @@ import { ArrowLeft, Users2, Save } from 'lucide-react';
 import { fetchKarigarById, updateKarigar } from '../../services/api';
 import type { KarigarRecord } from '../../types';
 import { showErrorAlert } from '../../utils/alert';
+import { AccountGroupSelect } from '../common/AccountGroupSelect';
 
 interface Props { recordId: number; onBackToList: () => void; }
 
@@ -171,6 +172,13 @@ export const KarigarEditPage: React.FC<Props> = ({ recordId, onBackToList }) => 
             <Field label="Mobile Number" value={form.mobile ?? ''} onChange={handleTextChange('mobile')} placeholder="10-digit mobile" error={fieldErrors.mobile} />
             <Field label="Alternate Phone" value={form.alternate_mobile ?? ''} onChange={handleTextChange('alternate_mobile')} placeholder="Phone / Landline" error={fieldErrors.alternate_mobile} />
             <Field label="Email" value={form.narration ?? ''} onChange={handleTextChange('narration')} placeholder="email@example.com" span={2} error={fieldErrors.narration} />
+            <div className="col-span-2 sm:col-span-1">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Account Group</label>
+              <AccountGroupSelect
+                value={(form as any).group_id ? Number((form as any).group_id) : null}
+                onChange={(gid) => setForm((f) => ({ ...f, group_id: gid } as any))}
+              />
+            </div>
           </div>
         </div>
 

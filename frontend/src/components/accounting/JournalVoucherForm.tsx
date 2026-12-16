@@ -52,6 +52,7 @@ interface VoucherRow {
 }
 
 interface Props {
+  voucherType?: 'JOURNAL' | 'SALE';
   voucherId?: number | null;
   onBack: () => void;
   onSuccess?: () => void;
@@ -201,12 +202,15 @@ const SearchablePartySelect: React.FC<{
   );
 };
 
-export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherId, onBack }) => {
+export const JournalVoucherForm: React.FC<Props> = ({ voucherType = 'JOURNAL', voucherId: initialVoucherId, onBack }) => {
+  const isSale = voucherType === 'SALE';
+  const defaultSeries = isSale ? 'SAL' : 'JNL';
+  const voucherLabel = isSale ? 'Sale' : 'Journal';
   const [currentId, setCurrentId] = useState<number | null>(initialVoucherId || null);
   const isEdit = Boolean(currentId);
 
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [series, setSeries] = useState('JNL');
+  const [series, setSeries] = useState(defaultSeries);
   const [branchId, setBranchId] = useState<number>(1);
   const [voucherNo, setVoucherNo] = useState<number>(1);
   const [voucherStatus, setVoucherStatus] = useState<string>('NEW');
@@ -269,7 +273,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
       const v: any = await fetchAccountingVoucherById(id);
       setCurrentId(id);
       setDate(v.voucher_date || new Date().toISOString().slice(0, 10));
-      setSeries(v.series || 'JNL');
+      setSeries(v.series || defaultSeries);
       setBranchId(Number(v.branch_id || 1));
       setVoucherNo(Number(v.voucher_no || 0));
       setVoucherStatus(v.status || 'POSTED');
@@ -289,23 +293,23 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
         setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to load journal voucher.');
+      setError(err.message || `Failed to load ${voucherLabel.toLowerCase()} voucher.`);
     } finally { setFetchLoading(false); }
-  }, [loadLedgerBalance]);
+  }, [loadLedgerBalance, defaultSeries, voucherLabel]);
 
   const resetToNew = useCallback(async (targetSeries: string = series) => {
     setCurrentId(null); setDate(new Date().toISOString().slice(0, 10)); setVoucherStatus('NEW');
     setCommonNarration(''); setRows([createBlankRow('Dr'), createBlankRow('Cr')]); setError(null); setFieldErrors({}); setNextId(null);
     try {
-      const [nextNo, latestPrev] = await Promise.all([fetchNextVoucherNo('JOURNAL', targetSeries), fetchAdjacentVoucherId('JOURNAL', 0, 'prev')]);
+      const [nextNo, latestPrev] = await Promise.all([fetchNextVoucherNo(voucherType, targetSeries), fetchAdjacentVoucherId(voucherType, 0, 'prev')]);
       setVoucherNo(nextNo); setPrevId(latestPrev);
     } catch { }
-  }, [series]);
+  }, [series, voucherType]);
 
   useEffect(() => {
     if (initialVoucherId) void loadVoucherById(initialVoucherId);
-    else void resetToNew('JNL');
-  }, [initialVoucherId, loadVoucherById, resetToNew]);
+    else void resetToNew(defaultSeries);
+  }, [initialVoucherId, loadVoucherById, resetToNew, defaultSeries]);
 
   const addRow = () => setRows((prev) => [...prev, createBlankRow('Dr')]);
   const removeRow = (index: number) => { if (rows.length <= 2) return; setRows((prev) => prev.filter((_, i) => i !== index)); };
@@ -383,7 +387,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
         }
       }
       if (!errs.entries && Math.abs(totalDr - totalCr) >= 0.01) {
-        errs.entries = `Debit (₹${totalDr.toFixed(2)}) and Credit (₹${totalCr.toFixed(2)}) totals must match. Journal entries must be balanced.`;
+        errs.entries = `Debit (₹${totalDr.toFixed(2)}) and Credit (₹${totalCr.toFixed(2)}) totals must match. ${voucherLabel} entries must be balanced.`;
       }
     }
     setFieldErrors(errs);
@@ -398,35 +402,35 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
       const validEntries = rows
         .filter((r) => r.ledger_id > 0 && ((parseFloat(r.debit_amount) || 0) > 0 || (parseFloat(r.credit_amount) || 0) > 0))
         .map((r) => ({ ledger_id: r.ledger_id, sub_account: r.sub_account.trim() || null, debit_amount: parseFloat(r.debit_amount) || 0, credit_amount: parseFloat(r.credit_amount) || 0, narration: r.narration.trim() || commonNarration.trim() || '' }));
-      const payload: any = { voucher_type: 'JOURNAL', voucher_date: date, series: series.trim().toUpperCase(), branch_id: branchId, is_pdc: 0, amount: Number(totalDr.toFixed(2)), net_amount: Number(totalDr.toFixed(2)), narration: commonNarration.trim(), entries: validEntries };
+      const payload: any = { voucher_type: voucherType, voucher_date: date, series: series.trim().toUpperCase(), branch_id: branchId, is_pdc: 0, amount: Number(totalDr.toFixed(2)), net_amount: Number(totalDr.toFixed(2)), narration: commonNarration.trim(), entries: validEntries };
       if (isEdit && currentId) {
         await updateAccountingVoucher(currentId, payload);
-        setSuccessMsg(`Journal Voucher #${voucherNo} updated successfully!`);
+        setSuccessMsg(`${voucherLabel} Voucher #${voucherNo} updated successfully!`);
         await loadVoucherById(currentId);
       } else {
         const res: any = await createAccountingVoucher(payload);
         const createdId = Number(res.voucher_id); const createdNo = Number(res.voucher_no || voucherNo);
-        setSuccessMsg(`Journal Voucher #${createdNo} saved successfully!`);
+        setSuccessMsg(`${voucherLabel} Voucher #${createdNo} saved successfully!`);
         if (createdId > 0) await loadVoucherById(createdId);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to save journal voucher.');
+      setError(err.message || `Failed to save ${voucherLabel.toLowerCase()} voucher.`);
     } finally { setSaving(false); }
   };
 
   const handleDelete = async () => {
     if (!currentId || saving) return;
-    const result = await Swal.fire({ title: 'Delete Journal Voucher?', text: `Cancel Journal #${voucherNo}? All corresponding ledger postings will be reversed.`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#e11d48', cancelButtonColor: '#64748b', confirmButtonText: 'Yes, Delete', cancelButtonText: 'Cancel' });
+    const result = await Swal.fire({ title: `Delete ${voucherLabel} Voucher?`, text: `Cancel ${voucherLabel} #${voucherNo}? All corresponding ledger postings will be reversed.`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#e11d48', cancelButtonColor: '#64748b', confirmButtonText: 'Yes, Delete', cancelButtonText: 'Cancel' });
     if (!result.isConfirmed) return;
     setSaving(true); setError(null);
     try {
       await deleteAccountingVoucher(currentId);
-      Swal.fire({ icon: 'success', title: 'Deleted!', text: `Journal #${voucherNo} deleted and ledger postings reversed.`, timer: 1600, showConfirmButton: false });
+      Swal.fire({ icon: 'success', title: 'Deleted!', text: `${voucherLabel} #${voucherNo} deleted and ledger postings reversed.`, timer: 1600, showConfirmButton: false });
       const fallbackId = prevId || nextId;
       if (fallbackId) await loadVoucherById(fallbackId);
       else await resetToNew(series);
     } catch (err: any) {
-      setError(err.message || 'Failed to delete journal voucher.');
+      setError(err.message || `Failed to delete ${voucherLabel.toLowerCase()} voucher.`);
     } finally { setSaving(false); }
   };
 
@@ -434,7 +438,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
     if (fetchLoading || saving) return;
     const targetId = direction === 'prev' ? prevId : nextId;
     if (targetId) { await loadVoucherById(targetId); return; }
-    const fetchedId = await fetchAdjacentVoucherId('JOURNAL', currentId || 0, direction);
+    const fetchedId = await fetchAdjacentVoucherId(voucherType, currentId || 0, direction);
     if (fetchedId) await loadVoucherById(fetchedId);
   };
 
@@ -454,7 +458,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
       });
     printJournalVoucherPdf({
       voucher_no: voucherNo || 'NEW',
-      series: series || 'JNL',
+      series: series || defaultSeries,
       voucher_date: date,
       narration: commonNarration,
       entries: validEntries,
@@ -475,8 +479,8 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
-              <h1 className="text-xl font-bold text-purple-600 dark:text-purple-400">Journal Voucher</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">General journal adjustment entries with balanced Dr/Cr</p>
+              <h1 className={`text-xl font-bold ${isSale ? 'text-amber-600 dark:text-amber-400' : 'text-purple-600 dark:text-purple-400'}`}>{voucherLabel} Voucher</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{isSale ? 'Record sale voucher entries with balanced Dr/Cr' : 'General journal adjustment entries with balanced Dr/Cr'}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -502,8 +506,8 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Series <span className="text-rose-500">*</span></label>
                 <input type="text" value={series} maxLength={10}
                   onChange={(e) => { const val = e.target.value.toUpperCase(); setSeries(val); setFieldErrors((fe) => { const n = { ...fe }; delete n.series; return n; }); }}
-                  onBlur={() => { if (!isEdit && series.trim()) fetchNextVoucherNo('JOURNAL', series.trim()).then(setVoucherNo).catch(() => { }); }}
-                  placeholder="JNL"
+                  onBlur={() => { if (!isEdit && series.trim()) fetchNextVoucherNo(voucherType, series.trim()).then(setVoucherNo).catch(() => { }); }}
+                  placeholder={defaultSeries}
                   className={`w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-purple-500/30 ${fieldErrors.series ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'}`} />
                 {fieldErrors.series && <p className="text-rose-500 text-[11px] mt-1">{fieldErrors.series}</p>}
               </div>
@@ -520,7 +524,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
           <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">Journal Entries</h2>
+                <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">{voucherLabel} Entries</h2>
                 <p className="text-[11px] text-slate-400">Enter balanced Debit &amp; Credit entries — Total Dr must equal Total Cr</p>
               </div>
               <button type="button" onClick={addRow}
@@ -624,7 +628,7 @@ export const JournalVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherI
               <div className="lg:col-span-6">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Common Narration</label>
                 <input type="text" value={commonNarration} onChange={(e) => setCommonNarration(e.target.value)}
-                  placeholder="Enter common narration for this journal..."
+                  placeholder={`Enter common narration for this ${voucherLabel.toLowerCase()}...`}
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500/30" />
               </div>
               <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-right">

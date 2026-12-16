@@ -35,6 +35,7 @@ interface Props {
 }
 
 const VOUCHER_LABELS: Record<AccountingVoucherType, { title: string; color: string; desc: string }> = {
+  SALE:     { title: 'Sale Voucher',          color: 'text-amber-600 dark:text-amber-400',     desc: 'Record sale voucher with balanced Dr/Cr ledger entries' },
   PURCHASE: { title: 'Purchase Voucher',      color: 'text-indigo-600 dark:text-indigo-400',   desc: 'Record purchase voucher with series & supplier ledger posting' },
   RECEIPT:  { title: 'Receipt Voucher (F2)',  color: 'text-emerald-600 dark:text-emerald-400', desc: 'Receive payment from customer & allocate against sales invoices' },
   PAYMENT:  { title: 'Payment Voucher (F5)',  color: 'text-rose-600 dark:text-rose-400',       desc: 'Pay supplier & allocate against purchase invoices' },
@@ -293,6 +294,10 @@ export const AccountingVoucherForm: React.FC<Props> = ({ voucherType, voucherId,
 
   if ((activeType as string) === 'JOURNAL' && !fetchLoading) {
     return <JournalVoucherForm voucherId={voucherId} onBack={onBack} onSuccess={onSuccess} />;
+  }
+
+  if ((activeType as string) === 'SALE' && !fetchLoading) {
+    return <JournalVoucherForm voucherType="SALE" voucherId={voucherId} onBack={onBack} onSuccess={onSuccess} />;
   }
 
   return (

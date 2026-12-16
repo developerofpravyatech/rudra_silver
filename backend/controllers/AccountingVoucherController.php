@@ -12,6 +12,7 @@ class AccountingVoucherController {
 
     private static function defaultSeriesForType(string $voucherType): string {
         return match (strtoupper($voucherType)) {
+            'SALE'     => 'SAL',
             'PURCHASE' => 'PURCHASE M',
             'RECEIPT'  => 'REC',
             'PAYMENT'  => 'PAY',
@@ -26,7 +27,7 @@ class AccountingVoucherController {
      */
     public static function list(): void {
         $db = Database::getConnection();
-        $where = ["v.voucher_type IN ('RECEIPT','PAYMENT','CONTRA','JOURNAL','PURCHASE')", "v.deleted_at IS NULL"];
+        $where = ["v.voucher_type IN ('SALE','RECEIPT','PAYMENT','CONTRA','JOURNAL','PURCHASE')", "v.deleted_at IS NULL"];
         $params = [];
 
         if (!empty($_GET['voucher_type'])) {
@@ -267,7 +268,7 @@ class AccountingVoucherController {
     public static function create(): void {
         $data = json_decode(file_get_contents('php://input'), true) ?? [];
         $voucherType = strtoupper($data['voucher_type'] ?? '');
-        $allowedTypes = ['RECEIPT','PAYMENT','CONTRA','JOURNAL','PURCHASE'];
+        $allowedTypes = ['SALE','RECEIPT','PAYMENT','CONTRA','JOURNAL','PURCHASE'];
         if (!in_array($voucherType, $allowedTypes)) {
             http_response_code(422);
             echo json_encode(['success' => false, 'message' => 'Invalid voucher type']);
@@ -763,6 +764,10 @@ class AccountingVoucherController {
             'CONTRA' => [
                 ['ledger_id' => $cashOrBankLedger, 'debit' => $amount, 'credit' => 0, 'narration' => $narr],
                 ['ledger_id' => $partyLedger,      'debit' => 0, 'credit' => $amount, 'narration' => $narr],
+            ],
+            'SALE' => [
+                ['ledger_id' => $partyLedger, 'debit' => $amount, 'credit' => 0, 'narration' => $narr],
+                ['ledger_id' => PartyLedgerSync::getSystemLedger('Sales Account', 'Sales Accounts', 'INCOME'), 'debit' => 0, 'credit' => $amount, 'narration' => $narr],
             ],
             'PURCHASE' => [
                 ['ledger_id' => PartyLedgerSync::getSystemLedger('Purchase Account', 'Purchase Accounts', 'EXPENSE'), 'debit' => $amount, 'credit' => 0, 'narration' => $narr],

@@ -51,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'new-billing': '/billing/new',
     'silver-weighing': '/silver-weighing',
     'item-master': '/item-master',
+    'account-info': '/account-info',
     karigar: '/karigar',
     'category-list': '/categories',
     customers: '/customers',
@@ -85,7 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems: Array<{ id: string; label: string; icon: any; badge?: string; shortcut?: string }> = [
     { id: 'dashboard', label: 'Dashboard', icon: Home },
     { id: 'category-list', label: 'Categories', icon: Tags },
-    { id: 'customers', label: 'Customers', icon: Contact },
+    { id: 'account-info', label: 'Account Info', icon: Contact },
     { id: 'stock-list', label: 'Stock List', icon: Package, shortcut: 'F9' },
     { id: 'metal-stock', label: 'Metal Stock', icon: Layers, shortcut: 'F2' },
     { id: 'item-master', label: 'Item Master', icon: Sparkles },
@@ -97,7 +98,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'silver-bullion', label: 'Silver Bullion', icon: Coins, shortcut: 'F7' },
     { id: 'customer-profit-report', label: 'Customer Profit', icon: BarChart3, shortcut: 'Ctrl + C' },
     { id: 'age-wise-list', label: 'Age Wise List', icon: Clock, shortcut: 'F4' },
-    { id: 'karigar', label: 'Karigar', icon: UserPlus },
     { id: 'accounting-vouchers', label: 'Vouchers', icon: FileText },
     { id: 'invoice-history', label: 'Invoice', icon: Clock },
     { id: 'account-groups', label: 'Account Groups', icon: Layers },
@@ -125,8 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             (item.id === 'purchase-register' && (activeTab === 'purchase-register' || activeTab === 'purchase-register-add' || activeTab === 'purchase-register-edit')) ||
             (item.id === 'sale-register' && (activeTab === 'sale-register' || activeTab === 'sale-register-add' || activeTab === 'sale-register-edit')) ||
             (item.id === 'category-list' && (activeTab === 'category-list' || activeTab === 'category-add' || activeTab === 'category-edit')) ||
-            (item.id === 'karigar' && (activeTab === 'karigar' || activeTab === 'karigar-add' || activeTab === 'karigar-edit')) ||
-            (item.id === 'customers' && (activeTab === 'customers' || activeTab === 'customer-add' || activeTab === 'customer-edit')) ||
+            (item.id === 'account-info' && (activeTab === 'account-info' || activeTab === 'karigar' || activeTab === 'karigar-add' || activeTab === 'karigar-edit' || activeTab === 'customers' || activeTab === 'customer-add' || activeTab === 'customer-edit')) ||
             (item.id === 'ledger-master' && (activeTab === 'ledger-master' || activeTab === 'ledger-add' || activeTab === 'ledger-edit' || activeTab === 'ledger-book'));
           return (
             <button

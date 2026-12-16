@@ -325,7 +325,7 @@ class Item {
             default_wastage, default_labour_rate, labour_type,
             hsn_code, job_sac, gstr1_display, l_tax, c_tax, com_co, gp_percentage,
             op_value, cl_value, minimum_stock, mrp_type, value_rate, stock_method,
-            tunch, default_item, return_policy_enabled, return_valid_days, return_deduction_percent,
+            tunch, default_item, stock_id, return_policy_enabled, return_valid_days, return_deduction_percent,
             exchange_policy_enabled, exchange_valid_days, exchange_deduction_percent, return_exchange_notes,
             tag_gen_restricted, tag_prefix, min_tag_weight, max_tag_weight,
             card_point_enabled, card_point_percentage, card_points_per_gram, is_active,
@@ -339,7 +339,7 @@ class Item {
             :default_wastage, :default_labour_rate, :labour_type,
             :hsn_code, :job_sac, :gstr1_display, :l_tax, :c_tax, :com_co, :gp_percentage,
             :op_value, :cl_value, :minimum_stock, :mrp_type, :value_rate, :stock_method,
-            :tunch, :default_item, :return_policy_enabled, :return_valid_days, :return_deduction_percent,
+            :tunch, :default_item, :stock_id, :return_policy_enabled, :return_valid_days, :return_deduction_percent,
             :exchange_policy_enabled, :exchange_valid_days, :exchange_deduction_percent, :return_exchange_notes,
             :tag_gen_restricted, :tag_prefix, :min_tag_weight, :max_tag_weight,
             :card_point_enabled, :card_point_percentage, :card_points_per_gram, :is_active,
@@ -378,6 +378,7 @@ class Item {
             'stock_method'               => trim($data['stock_method'] ?? 'FIFO'),
             'tunch'                      => (float)($data['tunch'] ?? 0.00),
             'default_item'               => trim($data['default_item'] ?? ''),
+            'stock_id'                   => !empty($data['stock_id']) ? (int)$data['stock_id'] : null,
             'return_policy_enabled'      => isset($data['return_policy_enabled']) ? (int)(bool)$data['return_policy_enabled'] : 1,
             'return_valid_days'          => (int)($data['return_valid_days'] ?? 7),
             'return_deduction_percent'   => (float)($data['return_deduction_percent'] ?? 0.00),
@@ -472,7 +473,7 @@ class Item {
             'default_wastage', 'default_labour_rate', 'labour_type',
             'hsn_code', 'job_sac', 'gstr1_display', 'l_tax', 'c_tax', 'com_co', 'gp_percentage',
             'op_value', 'cl_value', 'minimum_stock', 'mrp_type', 'value_rate', 'stock_method',
-            'tunch', 'default_item', 'return_policy_enabled', 'return_valid_days', 'return_deduction_percent',
+            'tunch', 'default_item', 'stock_id', 'return_policy_enabled', 'return_valid_days', 'return_deduction_percent',
             'exchange_policy_enabled', 'exchange_valid_days', 'exchange_deduction_percent', 'return_exchange_notes',
             'tag_gen_restricted', 'tag_prefix', 'min_tag_weight', 'max_tag_weight',
             'card_point_enabled', 'card_point_percentage', 'card_points_per_gram', 'is_active',
@@ -501,6 +502,8 @@ class Item {
                     'polish_wt', 'dia_rate', 'stn_rate'
                 ], true)) {
                     $params[$field] = (float)$val;
+                } elseif ($field === 'stock_id') {
+                    $params[$field] = !empty($val) ? (int)$val : null;
                 } elseif (in_array($field, ['category_id', 'default_stamp_id', 'minimum_stock', 'return_valid_days', 'exchange_valid_days', 're_order_level'], true)) {
                     $params[$field] = (int)$val;
                 } elseif (in_array($field, ['return_policy_enabled', 'exchange_policy_enabled', 'tag_gen_restricted', 'card_point_enabled', 'is_active'], true)) {

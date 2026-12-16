@@ -313,7 +313,13 @@ class Customer {
      */
     public static function findById(int $id): ?array {
         $db = Database::getConnection();
-        $stmt = $db->prepare("SELECT * FROM customer WHERE CustomerID = :id LIMIT 1");
+        $stmt = $db->prepare("
+            SELECT c.*,
+                   (SELECT l.group_id FROM ledgers l WHERE l.ledger_name = c.Name AND l.status != 'DELETED' LIMIT 1) AS group_id
+            FROM customer c
+            WHERE c.CustomerID = :id
+            LIMIT 1
+        ");
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -394,10 +400,13 @@ class Customer {
             $existingLedgerId = $checkStmt->fetchColumn();
 
             if (!$existingLedgerId) {
-                // Create new ledger under Sundry Debtors (Customers) group (do not set account_ref_id, which references accounts.id)
-                $groupStmt = $db->prepare("SELECT id FROM account_groups WHERE name = :gname LIMIT 1");
-                $groupStmt->execute([':gname' => 'Sundry Debtors (Customers)']);
-                $groupId = (int)($groupStmt->fetchColumn() ?: 1);
+                $groupId = !empty($input['group_id']) ? (int)$input['group_id'] : 0;
+                if ($groupId <= 0) {
+                    // Create new ledger under Sundry Debtors (Customers) group (do not set account_ref_id, which references accounts.id)
+                    $groupStmt = $db->prepare("SELECT id FROM account_groups WHERE name = :gname LIMIT 1");
+                    $groupStmt->execute([':gname' => 'Sundry Debtors (Customers)']);
+                    $groupId = (int)($groupStmt->fetchColumn() ?: 1);
+                }
 
                 $code = \Models\Ledger::nextCode();
                 $ins = $db->prepare("
@@ -507,17 +516,23 @@ class Customer {
                 ':LeaveBlank'  => (int)$normalized['LeaveBlank'],
             ]);
 
-            // Update linked ledger name if customer name changed (match by old ledger_name so we never collide with accounts.id)
+            // Update linked ledger name / group_id if changed (match by old ledger_name so we never collide with accounts.id)
             $oldName = $existing['Name'];
             $newName = $normalized['Name'];
-            if ($oldName !== $newName) {
+            $newGroupId = !empty($input['group_id']) ? (int)$input['group_id'] : 0;
+            if ($oldName !== $newName || $newGroupId > 0) {
                 $ledgerStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :old_name AND account_ref_id IS NULL AND status != 'DELETED' LIMIT 1");
                 $ledgerStmt->execute([':old_name' => $oldName]);
                 $existingLedgerId = $ledgerStmt->fetchColumn();
 
                 if ($existingLedgerId) {
-                    $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name, updated_at = NOW() WHERE id = :lid");
-                    $ledgerUpdate->execute([':name' => $newName, ':lid' => $existingLedgerId]);
+                    if ($newGroupId > 0) {
+                        $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name, group_id = :gid, updated_at = NOW() WHERE id = :lid");
+                        $ledgerUpdate->execute([':name' => $newName, ':gid' => $newGroupId, ':lid' => $existingLedgerId]);
+                    } else {
+                        $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name, updated_at = NOW() WHERE id = :lid");
+                        $ledgerUpdate->execute([':name' => $newName, ':lid' => $existingLedgerId]);
+                    }
                 }
             }
 

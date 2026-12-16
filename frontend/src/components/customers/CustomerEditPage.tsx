@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { fetchCustomerByIdApi, updateCustomerApi, checkCustomerDuplicatesApi } from '../../services/api';
 import { showSuccessAlert, showErrorAlert, showValidationAlert } from '../../utils/alert';
+import { AccountGroupSelect } from '../common/AccountGroupSelect';
 
 interface CustomerEditPageProps {
   customerId: number;
@@ -32,6 +33,7 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
   // Form state
   const [formData, setFormData] = useState({
     Name: '',
+    group_id: null as number | null,
     Gender: 'Male' as 'Male' | 'Female' | 'Other',
     DOB: '',
     Married: false,
@@ -84,6 +86,7 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
         if (!isMounted) return;
         const loaded = {
           Name: data.Name || '',
+          group_id: (data as any).group_id ? Number((data as any).group_id) : null,
           Gender: (data.Gender || 'Male') as 'Male' | 'Female' | 'Other',
           DOB: data.DOB || '',
           Married: Boolean(Number(data.Married)),
@@ -497,6 +500,16 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
                   }`}
               />
               {errors.Name && <p className="text-[11px] text-red-500 mt-1">{errors.Name}</p>}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Account Group
+              </label>
+              <AccountGroupSelect
+                value={formData.group_id}
+                onChange={(gid) => setFormData((prev) => ({ ...prev, group_id: gid }))}
+              />
             </div>
 
             <div>
