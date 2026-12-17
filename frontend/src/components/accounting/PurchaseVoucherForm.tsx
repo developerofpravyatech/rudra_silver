@@ -28,8 +28,10 @@ import { notify, confirmDelete } from '../../utils/notify';
 import { buildPurchaseVoucherPdf, type PurchaseVoucherPdfData } from '../../utils/reportPdf';
 import { focusFirstError } from '../../utils/validation';
 import { PurchaseMaterialEntryModal, type MaterialEntryRow } from './PurchaseMaterialEntryModal';
+import { removePostedPair } from '../../utils/removePostedPair';
 import { PurchasePaymentModal, type PaymentEntryRow } from './PurchasePaymentModal';
 import { PurchaseReceiptModal } from './PurchaseReceiptModal';
+import { ClosingAmountDialog } from './ClosingAmountDialog';
 import {
   BhavModal,
   TransferBalanceModal,
@@ -114,6 +116,7 @@ export interface PurchaseItemRow {
 }
 
 interface Props {
+  voucherType?: 'PURCHASE' | 'SALE';
   voucherId?: number | null;
   onBack: () => void;
   onSuccess?: () => void;
@@ -129,8 +132,8 @@ const createBlankRow = (type: 'Dr' | 'Cr' = 'Dr'): VoucherRow => ({
   narration: '',
 });
 
-const createBlankPurchaseItem = (defaultUnit = 'GM'): PurchaseItemRow => ({
-  type: 'P',
+const createBlankPurchaseItem = (defaultUnit = 'GM', type = 'P'): PurchaseItemRow => ({
+  type,
   item_id: 0,
   item_name: '',
   remarks: '',
@@ -314,7 +317,12 @@ const SearchablePartySelect: React.FC<{
   );
 };
 
-export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherId, onBack }) => {
+export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucherId, onBack, voucherType = 'PURCHASE' }) => {
+  const VT = voucherType;
+  const isSale = VT === 'SALE';
+  const LABEL = isSale ? 'Sale' : 'Purchase';
+  const ITEM_TYPE = isSale ? 'S' : 'P';
+  const DEF_SERIES = isSale ? 'ESTIMATE' : 'PURCHASE M';
   const navigate = useNavigate();
   const [currentId, setCurrentId] = useState<number | null>(initialVoucherId || null);
   const isEdit = Boolean(currentId);
@@ -336,7 +344,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const [nextId, setNextId] = useState<number | null>(null);
 
   // 1. Purchase Item Entry Grid
-  const [purchaseItems, setPurchaseItems] = useState<PurchaseItemRow[]>([createBlankPurchaseItem()]);
+  const [purchaseItems, setPurchaseItems] = useState<PurchaseItemRow[]>([createBlankPurchaseItem(undefined, ITEM_TYPE)]);
 
   // 2. Double-entry accounting grid (Dr Purchase Account, Cr Supplier Account)
   const [rows, setRows] = useState<VoucherRow[]>([createBlankRow('Dr'), createBlankRow('Cr')]);
@@ -450,12 +458,17 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const [transferModalCat, setTransferModalCat] = useState<'ADJUST' | 'TRANSFER' | 'BALANCE_ADJUST' | null>(null);
   const [commissionModalOpen, setCommissionModalOpen] = useState(false);
   const [finalAmountModalOpen, setFinalAmountModalOpen] = useState(false);
+  const [closingDialogOpen, setClosingDialogOpen] = useState(false);
+  // Bumped when the closing amount changes cash, so the Final Amount popup re-reads its props.
+  const [finalModalKey, setFinalModalKey] = useState(0);
   const [billTaxAmt, setBillTaxAmt] = useState<string>('');
   const [billTaxTouched, setBillTaxTouched] = useState(false);
   const loadedNetAmountRef = useRef<number | null>(null);
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [finalCashPaid, setFinalCashPaid] = useState<number>(0);
   const [finalAccountId, setFinalAccountId] = useState<number>(0);
+  const [finalGold, setFinalGold] = useState<number>(0);
+  const [finalFine, setFinalFine] = useState<number>(0);
   const [returnSummary, setReturnSummary] = useState<{ gold: number; silver: number; amount: number; pieces: number; weight: number }>({
     gold: 0,
     silver: 0,
@@ -506,7 +519,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
           }).then((r) => r.json()).catch(() => []),
           fetchVoucherBranches(),
-          fetchVoucherSeriesList('PURCHASE'),
+          fetchVoucherSeriesList(VT),
           fetchPurchaseVoucherMeta(),
           fetchItemsApi({ limit: 500 }).catch(() => ({ items: [] })),
         ]);
@@ -536,7 +549,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         const mergedPurchaseParties: LedgerOption[] = (Array.isArray(purchaseLeds) ? purchaseLeds : []).map(mapLedgerOption);
 
         setLedgerOptions(merged);
-        setPurchasePartyOptions(mergedPurchaseParties);
+        setPurchasePartyOptions(isSale ? [] : mergedPurchaseParties);
         setBranches(branchList.length > 0 ? branchList : [{ id: 1, code: 'HO-RAJ', name: 'Rudra Silver Head Office' }]);
         if (seriesRes.data.length > 0) setSeriesOptions(seriesRes.data);
         if (metaRes.units.length > 0) setUnitOptions(metaRes.units);
@@ -559,7 +572,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       setCurrentId(id);
       setDate(v.voucher_date || new Date().toISOString().slice(0, 10));
       setCreditDays(Number(v.credit_days || 0));
-      setSeries(v.series || 'PURCHASE M');
+      setSeries(v.series || DEF_SERIES);
       setBranchId(Number(v.branch_id || 1));
       setIsFinalVoucher(Boolean(Number(v.is_pdc || 0)));
       setVoucherNo(Number(v.voucher_no || 0));
@@ -572,6 +585,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       setBillTaxAmt('');
       setFinalAccountId(Number(v.final_account_id || 0));
       setFinalCashPaid(0);
+      setFinalGold(Number(v.final_gold || 0));
+      setFinalFine(Number(v.final_fine || 0));
       setReturnSummary({
         gold: Number(v.return_summary?.gold || 0),
         silver: Number(v.return_summary?.silver || 0),
@@ -615,7 +630,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       if (Array.isArray(v.items) && v.items.length > 0) {
         setPurchaseItems(
           v.items.map((it: any) => ({
-            type: 'P',
+            type: ITEM_TYPE,
             item_id: Number(it.item_id || 0),
             item_name: it.item_name || it.item_description || '',
             remarks: it.remarks || '',
@@ -637,7 +652,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           }))
         );
       } else {
-        setPurchaseItems([createBlankPurchaseItem()]);
+        setPurchaseItems([createBlankPurchaseItem(undefined, ITEM_TYPE)]);
       }
 
       if (Array.isArray(v.material_entries)) {
@@ -689,8 +704,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
       if (Array.isArray(v.entries) && v.entries.length > 0) {
         const mapped: VoucherRow[] = v.entries.map((e: any) => {
-          const dr = Number(e.debit_amount || 0);
-          const cr = Number(e.credit_amount || 0);
+          // The form keeps the party on the Cr side; sale postings are mirrored on load.
+          const dr = Number((isSale ? e.credit_amount : e.debit_amount) || 0);
+          const cr = Number((isSale ? e.debit_amount : e.credit_amount) || 0);
           return {
             type: cr > 0 && dr === 0 ? 'Cr' : 'Dr',
             ledger_id: Number(e.ledger_id),
@@ -733,8 +749,10 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     loadedNetAmountRef.current = null;
     setFinalCashPaid(0);
     setFinalAccountId(0);
+    setFinalGold(0);
+    setFinalFine(0);
     setReturnSummary({ gold: 0, silver: 0, amount: 0, pieces: 0, weight: 0 });
-    setPurchaseItems([createBlankPurchaseItem()]);
+    setPurchaseItems([createBlankPurchaseItem(undefined, ITEM_TYPE)]);
     setVoucherMeta({});
     setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
     setError(null);
@@ -743,14 +761,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     try {
       let targetSeries = (preferredSeries || '').trim().toUpperCase();
       if (!targetSeries) {
-        const seriesRes = await fetchVoucherSeriesList('PURCHASE');
+        const seriesRes = await fetchVoucherSeriesList(VT);
         if (seriesRes.data.length > 0) setSeriesOptions(seriesRes.data);
-        targetSeries = seriesRes.default_series || seriesRes.data[0] || 'PURCHASE M';
+        targetSeries = seriesRes.default_series || seriesRes.data[0] || DEF_SERIES;
       }
       setSeries(targetSeries);
       const [nextNo, latestPrev] = await Promise.all([
-        fetchNextVoucherNo('PURCHASE', targetSeries, branchId),
-        fetchAdjacentVoucherId('PURCHASE', 0, 'prev'),
+        fetchNextVoucherNo(VT, targetSeries, branchId),
+        fetchAdjacentVoucherId(VT, 0, 'prev'),
       ]);
       setVoucherNo(nextNo);
       setPrevId(latestPrev);
@@ -767,17 +785,30 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     }
   }, [initialVoucherId, loadVoucherById, resetToNew]);
 
-  // F3 shortcut for Final Amount Dialog
+  // F3 opens the Final Amount popup; F3 again inside the popup = "Change To Closing Amt".
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'F3') {
-        e.preventDefault();
-        setFinalAmountModalOpen(true);
-      }
+      if (e.key !== 'F3') return;
+      e.preventDefault();
+      if (closingDialogOpen) return;
+      if (finalAmountModalOpen) setClosingDialogOpen(true);
+      else setFinalAmountModalOpen(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [finalAmountModalOpen, closingDialogOpen]);
+
+  // Turn the closing amount the user wants into the cash adjustment the Net Balance formula already uses.
+  const applyClosingAmount = (closingSigned: number) => {
+    const newCash = Number((finalCashPaid + (closingSigned - netBalAmt)).toFixed(2));
+    if (newCash < 0) {
+      notify.warning('That closing amount needs a negative cash entry, which the Final Amount popup does not allow.');
+      return;
+    }
+    setFinalCashPaid(newCash);
+    setFinalModalKey((k) => k + 1);
+    setClosingDialogOpen(false);
+  };
 
   const handleSeriesSelectOrChange = async (newSeriesRaw: string, refreshNextNo: boolean) => {
     const val = newSeriesRaw.toUpperCase();
@@ -785,7 +816,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     setFieldErrors((fe) => { const n = { ...fe }; delete n.series; return n; });
     if (refreshNextNo && !isEdit && val.trim()) {
       try {
-        const nextNo = await fetchNextVoucherNo('PURCHASE', val.trim(), branchId);
+        const nextNo = await fetchNextVoucherNo(VT, val.trim(), branchId);
         setVoucherNo(nextNo);
       } catch {
         // ignore
@@ -796,11 +827,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   // Purchase Item Grid Handlers
   const addPurchaseItemRow = () => {
     setError(null);
-    setPurchaseItems((prev) => [...prev, createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')]);
+    setPurchaseItems((prev) => [...prev, createBlankPurchaseItem(unitOptions[0]?.code || 'GMS', ITEM_TYPE)]);
   };
   const removePurchaseItemRow = (idx: number) => {
     setError(null);
-    setPurchaseItems((prev) => (prev.length <= 1 ? [createBlankPurchaseItem(unitOptions[0]?.code || 'GMS')] : prev.filter((_, i) => i !== idx)));
+    setPurchaseItems((prev) => (prev.length <= 1 ? [createBlankPurchaseItem(unitOptions[0]?.code || 'GMS', ITEM_TYPE)] : prev.filter((_, i) => i !== idx)));
   };
   const handlePurchaseItemSelect = (idx: number, itemId: number) => {
     const item = itemOptions.find((it) => Number(it.id) === itemId);
@@ -1014,9 +1045,10 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const billSilverTotal = itemSilverFine - returnSummary.silver + gridAdjustSilver;
   // Net Balance convention: Net = Previous Balance + Signed Bill Total + Signed Adjustments.
   // A purchase bill is a credit, so its signed value is negative; add it (never subtract a negative twice).
-  const signedBillGold = -billGoldTotal;
-  const signedBillSilver = -billSilverTotal;
-  const signedBillAmt = -effectiveVoucherTotal;
+  const billSign = isSale ? 1 : -1;
+  const signedBillGold = billSign * billGoldTotal;
+  const signedBillSilver = billSign * billSilverTotal;
+  const signedBillAmt = billSign * effectiveVoucherTotal;
   const fineAdjustGold = materialNetGold + otherAdjustmentsGold;
   const fineAdjustSilver = materialNetSilver + otherAdjustmentsSilver;
   const netBalGold = prevGoldBal + signedBillGold + fineAdjustGold;
@@ -1051,7 +1083,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
   // Saved popup entries shown in the right-side voucher summary (below Round Off).
   // Reuses existing saved state only; values are dynamic, never hardcoded.
-  type SavedEntrySummary = { key: string; name: string; detail: string };
+  type SavedEntrySummary = { key: string; name: string; detail: string; remove: () => void };
   const savedEntrySummaries: SavedEntrySummary[] = [];
   receiptEntries.forEach((r, i) => {
     const bits = [
@@ -1059,15 +1091,32 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       r.amount ? `₹${r.amount}` : '',
       r.metal_type && r.metal_type !== 'INR' ? r.metal_type : '',
     ].filter(Boolean);
-    savedEntrySummaries.push({ key: `rcpt-${i}`, name: 'RECEIPT', detail: bits.join(' · ') });
+    savedEntrySummaries.push({
+      key: `rcpt-${i}`,
+      name: 'RECEIPT',
+      detail: bits.join(' · '),
+      remove: () => {
+        setReceiptEntries((prev) => prev.filter((x) => x !== r));
+        setRows((prev) => removePostedPair(prev, r, 'Receipt'));
+      },
+    });
   });
   paymentEntries.forEach((p, i) => {
     const bits = [
       p.payment_mode,
+      p.ledger_name,
       p.amount ? `₹${p.amount}` : '',
       p.metal_type && p.metal_type !== 'INR' ? p.metal_name || p.metal_type : '',
     ].filter(Boolean);
-    savedEntrySummaries.push({ key: `pay-${i}`, name: 'PAYMENT', detail: bits.join(' · ') });
+    savedEntrySummaries.push({
+      key: `pay-${i}`,
+      name: 'PAYMENT',
+      detail: bits.join(' · '),
+      remove: () => {
+        setPaymentEntries((prev) => prev.filter((x) => x !== p));
+        setRows((prev) => removePostedPair(prev, p, 'Payment'));
+      },
+    });
   });
   materialEntries.forEach((m, i) => {
     const bits = [`Gwt: ${m.gross_weight || '0.000'}`];
@@ -1077,6 +1126,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       key: `mat-${i}`,
       name: m.mode === 'RECEIPT' ? 'METAL RECEIPT' : 'METAL PAID',
       detail: bits.join(' · '),
+      remove: () => setMaterialEntries((prev) => prev.filter((x) => x !== m)),
     });
   });
   const ADJ_SUMMARY_LABELS: Record<string, string> = {
@@ -1100,8 +1150,79 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         key: `adj-${i}`,
         name: ADJ_SUMMARY_LABELS[a.adj_category] || a.adj_category,
         detail: bits.join(' · '),
+        remove: () => setAdjustments((prev) => prev.filter((x) => x !== a)),
       });
     });
+  // 3-Adjust (Final Amount dialog) values are one entry.
+  if (discountAmount > 0 || finalCashPaid > 0 || finalGold > 0 || finalFine > 0) {
+    savedEntrySummaries.push({
+      key: 'final-adjust',
+      name: '3-ADJUST',
+      detail: [
+        discountAmount > 0 ? `Disc: ₹${discountAmount.toFixed(2)}` : '',
+        finalCashPaid > 0 ? `Cash: ₹${finalCashPaid.toFixed(2)}` : '',
+        finalGold > 0 ? `Gold: ${finalGold.toFixed(3)}` : '',
+        finalFine > 0 ? `Fine: ${finalFine.toFixed(3)}` : '',
+      ].filter(Boolean).join(' · '),
+      remove: () => {
+        setDiscountAmount(0);
+        setFinalCashPaid(0);
+        setFinalGold(0);
+        setFinalFine(0);
+        setFinalAccountId(0);
+      },
+    });
+  }
+
+  // Delete key removes the selected summary entry, after confirmation.
+  const [selectedEntryKey, setSelectedEntryKey] = useState<string | null>(null);
+  const selectedEntry = savedEntrySummaries.find((s) => s.key === selectedEntryKey);
+  const popupOpen = receiptModalOpen || paymentModalOpen || materialModalOpen || finalAmountModalOpen
+    || closingDialogOpen || bhavModalMetal !== null || transferModalCat !== null || commissionModalOpen || lessModalOpen || previewOpen;
+
+  useEffect(() => {
+    if (!selectedEntry || popupOpen) return;
+    const onKey = async (e: KeyboardEvent) => {
+      if (Swal.isVisible()) return;
+      if (e.key === 'Escape') {
+        setSelectedEntryKey(null);
+        return;
+      }
+      if (e.key !== 'Delete' || e.repeat || e.defaultPrevented) return;
+      const target = e.target as HTMLElement;
+      if (target.isContentEditable || target.closest('input, textarea, select')) return;
+      e.preventDefault();
+      const result = await Swal.fire({
+        title: 'Delete this entry?',
+        text: `${selectedEntry.name}  ${selectedEntry.detail}. Save the voucher afterwards to make this permanent.`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Delete',
+        confirmButtonColor: '#e11d48',
+        focusCancel: true,
+      });
+      if (!result.isConfirmed) return;
+      selectedEntry.remove();
+      setSelectedEntryKey(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Clicking or tabbing anywhere else clears the selection, so Delete never hits a forgotten row.
+  useEffect(() => {
+    if (!selectedEntryKey) return;
+    const clear = (e: Event) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('[data-summary-entry], .swal2-container')) setSelectedEntryKey(null);
+    };
+    document.addEventListener('mousedown', clear);
+    document.addEventListener('focusin', clear);
+    return () => {
+      document.removeEventListener('mousedown', clear);
+      document.removeEventListener('focusin', clear);
+    };
+  }, [selectedEntryKey]);
 
   useEffect(() => {
     const storedNet = loadedNetAmountRef.current;
@@ -1192,13 +1313,13 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     if (!series.trim()) errs.series = 'This field is required.';
     if (!voucherNo || voucherNo <= 0) errs.voucherNo = 'Bill No. must be greater than zero.';
     const selectedAccountId = targetRows.find((r) => r.type === 'Cr' && r.ledger_id > 0)?.ledger_id || 0;
-    if (selectedAccountId <= 0) errs.account = 'Please select a valid Purchase Account.';
+    if (selectedAccountId <= 0) errs.account = `Please select a valid ${LABEL} Account.`;
 
     for (let i = 0; i < purchaseItems.length; i++) {
       const it = purchaseItems[i];
       const hasValues = (parseFloat(it.gross_weight) || 0) > 0 || (parseFloat(it.total_amount) || 0) > 0;
       if (hasValues && it.item_id <= 0) {
-        errs.purchaseItems = `Purchase Item Row ${i + 1}: Please select an Item Name.`;
+        errs.purchaseItems = `Item Row ${i + 1}: Please select an Item Name.`;
         break;
       }
     }
@@ -1207,7 +1328,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     const hasPurchaseItemsOrMaterial =
       purchaseItems.some((it) => it.item_id > 0) || materialEntries.length > 0;
 
-    if (populated.length > 0) {
+    // Sale postings are built by the server from the party, amount and payments.
+    if (!isSale && populated.length > 0) {
       if (populated.length < 2 && !hasPurchaseItemsOrMaterial) {
         errs.rows = 'At least 1 Debit row and 1 Credit row with valid accounts and amounts are required.';
       } else if (populated.length >= 2 && (targetDr <= 0 || targetCr <= 0)) {
@@ -1215,8 +1337,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       } else if (populated.length >= 2 && !targetBalanced) {
         errs.rows = `Debit (₹${targetDr.toFixed(2)}) must equal Credit (₹${targetCr.toFixed(2)}). Difference: ₹${targetDiff.toFixed(2)}`;
       }
-    } else if (!hasPurchaseItemsOrMaterial) {
-      errs.rows = 'Please add at least 1 Purchase Item.';
+    } else if (!hasPurchaseItemsOrMaterial && !(isSale && populated.length > 0)) {
+      errs.rows = 'Please add at least 1 item.';
     }
 
     setFieldErrors(errs);
@@ -1267,7 +1389,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       const validPurchaseItems = purchaseItems
         .filter((it) => it.item_id > 0)
         .map((it) => ({
-          type: it.type,
+          type: isSale ? 'S' : it.type,
           item_id: it.item_id,
           remarks: it.remarks.trim(),
           pieces: parseInt(it.pieces || '1', 10) || 1,
@@ -1296,7 +1418,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         purchasePartyOptions.find((l) => l.id === supplierLedgerFromGrid)
         || ledgerOptions.find((l) => l.id === supplierLedgerFromGrid);
       const payload: any = {
-        voucher_type: 'PURCHASE',
+        voucher_type: VT,
         voucher_date: date,
         series: trimmedSeries,
         voucher_no: voucherNo,
@@ -1311,6 +1433,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         discount_amount: Number(discountAmount.toFixed(2)),
         adjustment_amount: Number(adjustmentsNetAmount.toFixed(2)),
         final_account_id: finalAccountId || null,
+        final_gold: Number(finalGold.toFixed(3)),
+        final_fine: Number(finalFine.toFixed(3)),
         amount: Number(effectiveVoucherTotal.toFixed(2)),
         net_amount: Number(effectiveVoucherTotal.toFixed(2)),
         narration: commonNarration.trim(),
@@ -1336,6 +1460,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         material_entries: materialEntries.map((m) => ({
           mode: m.mode,
           item_id: m.item_id,
+          item_name: m.item_name,
           metal_type: m.metal_type,
           gross_weight: parseFloat(m.gross_weight) || 0,
           tunch: parseFloat(m.tunch) || 0,
@@ -1372,7 +1497,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
       if (isEdit && currentId) {
         await updateAccountingVoucher(currentId, payload);
-        const msg = `Purchase Voucher ${trimmedSeries}/${voucherNo} updated successfully!`;
+        const msg = `${LABEL} Voucher ${trimmedSeries}/${voucherNo} updated successfully!`;
         setSuccessMsg(msg);
         notify.success(msg);
         await loadVoucherById(currentId);
@@ -1380,7 +1505,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         const res: any = await createAccountingVoucher(payload);
         const createdId = Number(res.voucher_id);
         const createdNo = Number(res.voucher_no || voucherNo);
-        const msg = `Purchase Voucher ${trimmedSeries}/${createdNo} saved successfully!`;
+        const msg = `${LABEL} Voucher ${trimmedSeries}/${createdNo} saved successfully!`;
         setSuccessMsg(msg);
         notify.success(msg);
         if (createdId > 0) await loadVoucherById(createdId);
@@ -1397,8 +1522,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const handleDelete = async () => {
     if (!currentId || saving) return;
     const result = await Swal.fire({
-      title: 'Delete Purchase Voucher?',
-      text: `Cancel Purchase ${series}/${voucherNo}? All corresponding ledger postings will be reversed.`,
+      title: `Delete ${LABEL} Voucher?`,
+      text: `Cancel ${LABEL} ${series}/${voucherNo}? All corresponding ledger postings will be reversed.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#e11d48',
@@ -1412,7 +1537,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     setError(null);
     try {
       await deleteAccountingVoucher(currentId);
-      Swal.fire({ icon: 'success', title: 'Deleted!', text: `Purchase ${series}/${voucherNo} deleted and ledger postings reversed.`, timer: 1600, showConfirmButton: false });
+      Swal.fire({ icon: 'success', title: 'Deleted!', text: `${LABEL} ${series}/${voucherNo} deleted and ledger postings reversed.`, timer: 1600, showConfirmButton: false });
       const fallbackId = prevId || nextId;
       if (fallbackId) await loadVoucherById(fallbackId);
       else await resetToNew(series);
@@ -1427,21 +1552,21 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     if (fetchLoading || saving) return;
     const targetId = direction === 'prev' ? prevId : nextId;
     if (targetId) { await loadVoucherById(targetId); return; }
-    const fetchedId = await fetchAdjacentVoucherId('PURCHASE', currentId || 0, direction);
+    const fetchedId = await fetchAdjacentVoucherId(VT, currentId || 0, direction);
     if (fetchedId) await loadVoucherById(fetchedId);
   };
 
   const handleCancelInvoice = async () => {
     if (!currentId || saving || voucherStatus === 'CANCELLED') return;
     const confirmed = await confirmDelete(
-      'Cancel Purchase Invoice?',
-      `Mark Purchase ${series}/${voucherNo} as CANCELLED and reverse all ledger & inventory postings?`
+      `Cancel ${LABEL} Invoice?`,
+      `Mark ${LABEL} ${series}/${voucherNo} as CANCELLED and reverse all ledger & inventory postings?`
     );
     if (!confirmed) return;
     setSaving(true);
     try {
       await cancelAccountingVoucherInvoice(currentId);
-      notify.success(`Purchase ${series}/${voucherNo} cancelled successfully.`);
+      notify.success(`${LABEL} ${series}/${voucherNo} cancelled successfully.`);
       await loadVoucherById(currentId);
     } catch (err: any) {
       notify.error(err, err?.message || 'Failed to cancel purchase invoice.');
@@ -1510,7 +1635,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         const matchedItem = itemOptions.find((o) => o.name.toLowerCase() === (cols[1] || '').toLowerCase());
         if (!matchedItem) continue;
         const row: PurchaseItemRow = {
-          type: 'P',
+          type: ITEM_TYPE,
           item_id: Number(matchedItem.id),
           item_name: matchedItem.name,
           remarks: cols[2] || '',
@@ -1561,7 +1686,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     const printItems =
       activeItems.length > 0
         ? activeItems.map((it) => ({
-          type: it.type || 'P',
+          type: it.type || ITEM_TYPE,
           description: `${it.item_name}${it.remarks ? `\n${it.remarks}` : ''}`,
           stamp: '',
           gross_weight: parseFloat(it.gross_weight) || 0,
@@ -1607,7 +1732,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     const prevBal = Math.abs(prevSignedAmt);
     const prevType = prevSignedAmt >= 0 ? 'DR' : 'CR';
     const signedPrev = prevSignedAmt;
-    const signedClosing = signedPrev - effectiveVoucherTotal + totalPaid;
+    const signedClosing = signedPrev + billSign * effectiveVoucherTotal + totalPaid;
 
     // Old print labels the carried balance with the party's previous ledger reference
     // (voucher / bill no + date), so fetch the last entry up to the voucher date.
@@ -1635,7 +1760,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       supplier_city: voucherMeta.account_city || supplierOpt?.city || '',
       supplier_phone: voucherMeta.account_mobile || supplierOpt?.mobile || '',
       voucher_no: voucherNo || 'NEW',
-      series: series || 'PURCHASE M',
+      series: series || DEF_SERIES,
       voucher_date: date,
       bal_date: balDate,
       bal_ref: balRef,
@@ -1669,7 +1794,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const handlePreviewDownloadPdf = () => {
     if (!previewData) return;
     const doc = buildPurchaseVoucherPdf(previewData);
-    doc.save(`Purchase_${previewData.series || 'PURCHASE'}_${previewData.voucher_no}.pdf`);
+    doc.save(`${LABEL}_${previewData.series || 'PURCHASE'}_${previewData.voucher_no}.pdf`);
   };
 
   const handlePreviewPrint = () => {
@@ -1703,15 +1828,15 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     try {
       const doc = buildPurchaseVoucherPdf(previewData);
       const pdfBase64 = doc.output('datauristring').split(',')[1] || '';
-      const msg = `Rudra Silver Purchase Bill #${previewData.voucher_no} (${previewData.series || 'PURCHASE'}) | Party: ${previewData.supplier_name} | Bill Amount: Rs.${effectiveVoucherTotal.toFixed(2)}`;
+      const msg = `Rudra Silver ${LABEL} Bill #${previewData.voucher_no} (${previewData.series || 'PURCHASE'}) | Party: ${previewData.supplier_name} | Bill Amount: Rs.${effectiveVoucherTotal.toFixed(2)}`;
       const res = await whatsappShareDocument({
         to,
         message: msg,
         pdfBase64,
-        fileName: `Purchase_${previewData.series || 'PURCHASE'}_${previewData.voucher_no}.pdf`,
+        fileName: `${LABEL}_${previewData.series || 'PURCHASE'}_${previewData.voucher_no}.pdf`,
       });
       if (res.success) {
-        notify.success(res.message || 'Purchase bill PDF sent via WhatsApp.');
+        notify.success(res.message || `${LABEL} bill PDF sent via WhatsApp.`);
       } else {
         notify.error(new Error(res.message || 'WhatsApp send failed.'), 'WhatsApp send failed.');
       }
@@ -1742,12 +1867,12 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
-              <h1 className="text-xl font-bold text-indigo-600 dark:text-indigo-400">Purchase Voucher</h1>
+              <h1 className="text-xl font-bold text-indigo-600 dark:text-indigo-400">{LABEL} Voucher</h1>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 text-xs font-bold text-indigo-700 dark:text-indigo-400 font-mono">
-              {series || 'PURCHASE M'}/{voucherNo}
+              {series || DEF_SERIES}/{voucherNo}
             </span>
             <span className={`px-2.5 py-1 rounded-xl text-[11px] font-bold ${voucherStatus === 'NEW' ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
               : voucherStatus === 'CANCELLED' ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
@@ -1797,7 +1922,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                     onFocus={() => setSeriesOpen(true)}
                     onChange={(e) => { void handleSeriesSelectOrChange(e.target.value, false); }}
                     onBlur={() => { if (!isEdit && series.trim()) void handleSeriesSelectOrChange(series.trim(), true); }}
-                    placeholder="PURCHASE M"
+                    placeholder={DEF_SERIES}
                     className={`w-full pl-3 pr-8 py-2 rounded-xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${fieldErrors.series ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'}`}
                   />
                   <button type="button" onClick={() => setSeriesOpen((prev) => !prev)} className="absolute right-2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" title="Select Series">
@@ -1902,7 +2027,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-xl shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-white/5 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#12161f]">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">Purchase Item Entry</h2>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">{LABEL} Item Entry</h2>
               </div>
               <div className="flex items-center gap-2.5">
                 {itemAmountTotal > 0 && (
@@ -1954,7 +2079,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                     <tr key={idx} className="hover:bg-blue-50/30 dark:hover:bg-white/[0.02] transition-colors">
                       <td className="px-1.5 py-2">
                         <select
-                          value={it.type || 'P'}
+                          value={isSale ? 'S' : it.type || 'P'}
                           onChange={(e) => {
                             if (e.target.value === 'L') {
                               openLessModalForRow(idx);
@@ -1964,8 +2089,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                           }}
                           className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                         >
-                          <option value="P">P</option>
-                          <option value="L">Less</option>
+                          {isSale ? (
+                            <option value="S">S</option>
+                          ) : (
+                            <>
+                              <option value="P">P</option>
+                              <option value="L">Less</option>
+                            </>
+                          )}
                         </select>
                       </td>
                       <td className="px-1.5 py-2">
@@ -2040,6 +2171,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                           className="w-full h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
                           <option value="PER_GRAM_NET">Wt</option>
                           <option value="PER_GRAM_GROSS">GM</option>
+                          <option value="PER_PIECE">PC</option>
                         </select>
                       </td>
                       <td className="px-1.5 py-2">
@@ -2074,7 +2206,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             {/* Left: Item Summary + Current Account Balance */}
             <div className="lg:col-span-5 space-y-4">
               <div className="bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">Purchase Summary &amp; Totals</div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">{LABEL} Summary &amp; Totals</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px]">
                   <div className="flex justify-between"><span className="text-slate-500">Fine:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">{Math.round(itemFineTotal)}</span></div>
                   <div className="flex justify-between"><span className="text-slate-500">Dia.Val.:</span><span className="font-mono font-bold text-slate-800 dark:text-slate-100">0.00</span></div>
@@ -2172,7 +2304,18 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                   })}
                   {/* Saved popup entries (Receipt / Payment / Metal / Adjust / Bhav / Transfer / Balance Adjust / Commission) */}
                   {savedEntrySummaries.map((s) => (
-                    <tr key={s.key} className="bg-slate-50/40 dark:bg-white/[0.02]">
+                    <tr
+                      key={s.key}
+                      data-summary-entry
+                      tabIndex={0}
+                      aria-selected={selectedEntryKey === s.key}
+                      title="Select, then press Delete to remove"
+                      onClick={(e) => { e.currentTarget.focus(); setSelectedEntryKey(s.key); }}
+                      onFocus={() => setSelectedEntryKey(s.key)}
+                      className={`cursor-pointer outline-none ${selectedEntryKey === s.key
+                        ? 'bg-indigo-100 dark:bg-indigo-500/25 ring-2 ring-inset ring-indigo-500'
+                        : 'bg-slate-50/40 dark:bg-white/[0.02] hover:bg-slate-100 dark:hover:bg-white/[0.06]'}`}
+                    >
                       <td colSpan={4} className="py-1 px-2 font-sans text-[11px] text-slate-700 dark:text-slate-200">
                         <span className="font-bold uppercase tracking-wide text-slate-800 dark:text-slate-100">{s.name}</span>
                         {s.detail && <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">{s.detail}</span>}
@@ -2238,7 +2381,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
               <button type="button" onClick={() => setFinalAmountModalOpen(true)}
                 className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
                 3-Adjust
-                {(discountAmount > 0 || finalCashPaid > 0) && (
+                {(discountAmount > 0 || finalCashPaid > 0 || finalGold > 0 || finalFine > 0) && (
                   <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">1</span>
                 )}
               </button>
@@ -2350,6 +2493,9 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           initialMode={materialInitialMode}
           entries={materialEntries}
           narration={materialNarration}
+          voucherRef={`${series}/${voucherNo}`}
+          voucherDate={date}
+          partyName={supplierLedger?.ledger_name || ''}
           onSave={(savedRows, savedNarr) => {
             setMaterialEntries(savedRows);
             setMaterialNarration(savedNarr);
@@ -2373,6 +2519,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         />
 
         <PurchasePaymentModal
+          hideAccount={!isSale}
           isOpen={paymentModalOpen}
           paymentModes={paymentModes}
           ledgerOptions={ledgerOptions}
@@ -2433,19 +2580,40 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         />
 
         <FinalAmountModal
+          key={finalModalKey}
           isOpen={finalAmountModalOpen}
           billTotal={grossVoucherTotal + adjustmentsNetAmount}
           discount={discountAmount}
           cashPaid={finalCashPaid}
           changeToAccountId={finalAccountId}
+          gold={finalGold}
+          fine={finalFine}
           ledgerOptions={ledgerOptions}
           onSave={(res) => {
             setDiscountAmount(res.discount);
             setFinalCashPaid(res.cashPaid);
             setFinalAccountId(res.changeToAccountId);
+            setFinalGold(res.gold);
+            setFinalFine(res.fine);
             setFinalAmountModalOpen(false);
           }}
           onCancel={() => setFinalAmountModalOpen(false)}
+        />
+
+        {finalAmountModalOpen && !closingDialogOpen && (
+          <button
+            type="button"
+            onClick={() => setClosingDialogOpen(true)}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[65] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg cursor-pointer"
+          >
+            F3 – Change To Closing Amt
+          </button>
+        )}
+        <ClosingAmountDialog
+          isOpen={closingDialogOpen}
+          netBalance={netBalAmt}
+          onApply={applyClosingAmount}
+          onCancel={() => setClosingDialogOpen(false)}
         />
 
         {lessModalOpen && (
@@ -2622,7 +2790,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 <div className="flex items-center gap-2">
                   <Eye className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Purchase Bill — {series || 'PURCHASE M'} #{voucherNo || 'NEW'}
+                    {LABEL} Bill — {series || DEF_SERIES} #{voucherNo || 'NEW'}
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
@@ -2683,7 +2851,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                           {previewData.company_name || 'RUDRA SILVER ORNAMENTS'}
                         </div>
                         <div className="text-[11px] font-semibold uppercase text-slate-700">
-                          Purchase Voucher ({previewData.series || 'PURCHASE M'})
+                          {LABEL} Voucher ({previewData.series || DEF_SERIES})
                         </div>
                       </div>
                       <div className="text-right text-[11px] font-semibold">
@@ -2706,7 +2874,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                       <div className="col-span-4 p-2 text-[11px] space-y-1">
                         <div className="flex justify-between">
                           <span className="font-bold">Series:</span>
-                          <span>{previewData.series || 'PURCHASE M'}</span>
+                          <span>{previewData.series || DEF_SERIES}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="font-bold">Vou. No.:</span>

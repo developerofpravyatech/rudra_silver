@@ -23,6 +23,10 @@ export interface ReportPdfOptions {
   data: Record<string, any>[];
   totals?: Record<string, any>;
   orientation?: 'portrait' | 'landscape';
+  /** Lead-in for the filter line; defaults to "Active Filters:  ". */
+  filterPrefix?: string;
+  /** Replaces the default WhatsApp text. */
+  message?: string;
 }
 
 /**
@@ -71,8 +75,9 @@ export function buildReportPdf(options: ReportPdfOptions): jsPDF {
       doc.setFont(PDF_FONT_NAME, 'italic');
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
-      doc.text(`Active Filters:  ${filterText}`, marginLeft, currentY);
-      currentY += 12;
+      const lines: string[] = doc.splitTextToSize(`${options.filterPrefix ?? 'Active Filters:  '}${filterText}`, pageWidth - marginLeft - marginRight);
+      doc.text(lines, marginLeft, currentY);
+      currentY += 12 * lines.length;
     }
   }
 
@@ -341,7 +346,7 @@ export async function shareReportOnWhatsApp(
     const blob = doc.output('blob');
     const file = new File([blob], options.filename, { type: 'application/pdf' });
 
-    const messageText = `Hello, please find the attached ${options.title} report from RUDRA SILVER ERP.\n\nDate: ${new Date().toLocaleDateString('en-IN')}\nTotal Records: ${options.data.length}\n\n(Generated via Rudra Silver ERP)`;
+    const messageText = options.message || `Hello, please find the attached ${options.title} report from RUDRA SILVER ERP.\n\nDate: ${new Date().toLocaleDateString('en-IN')}\nTotal Records: ${options.data.length}\n\n(Generated via Rudra Silver ERP)`;
 
     const gatewayOutcome = await sharePdfViaGatewayIfConnected({
       doc,
@@ -379,7 +384,7 @@ export async function shareReportOnWhatsApp(
     // 2. Open WhatsApp Web / WhatsApp App with prefilled message
     const cleanPhone = options.recipientPhone ? options.recipientPhone.replace(/[^0-9]/g, '') : '';
     const encodedMsg = encodeURIComponent(
-      `Hello, please find the attached ${options.title} report from RUDRA SILVER ERP.\n\nDate: ${new Date().toLocaleDateString('en-IN')}\nTotal Records: ${options.data.length}\n\n(The PDF file "${options.filename}" has been downloaded to your device for attaching).`
+      options.message || `Hello, please find the attached ${options.title} report from RUDRA SILVER ERP.\n\nDate: ${new Date().toLocaleDateString('en-IN')}\nTotal Records: ${options.data.length}\n\n(The PDF file "${options.filename}" has been downloaded to your device for attaching).`
     );
 
     const waUrl = cleanPhone

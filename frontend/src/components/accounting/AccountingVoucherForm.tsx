@@ -276,8 +276,8 @@ export const AccountingVoucherForm: React.FC<Props> = ({ voucherType, voucherId,
     </div>
   );
 
-  if ((activeType as string) === 'PURCHASE' && !fetchLoading) {
-    return <PurchaseVoucherForm voucherId={voucherId} onBack={onBack} onSuccess={onSuccess} />;
+  if (['PURCHASE', 'SALE'].includes(activeType as string) && !fetchLoading) {
+    return <PurchaseVoucherForm key={activeType as string} voucherType={activeType as 'PURCHASE' | 'SALE'} voucherId={voucherId} onBack={onBack} onSuccess={onSuccess} />;
   }
 
   if ((activeType as string) === 'RECEIPT' && !fetchLoading) {

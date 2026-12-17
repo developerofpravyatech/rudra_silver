@@ -59,7 +59,7 @@ export const MetalStockAddPage: React.FC<MetalStockAddPageProps> = ({ onBackToLi
       .catch((err) => console.error('Failed to load filter options:', err));
     fetchUnitsActive()
       .then((us) => { if (us.length > 0) setAvailableUnits(us.map((u) => u.name)); })
-      .catch(() => {}); // keep default fallback
+      .catch(() => { }); // keep default fallback
   }, []);
 
   const handleChange = (field: string, value: any) => {
@@ -75,26 +75,6 @@ export const MetalStockAddPage: React.FC<MetalStockAddPageProps> = ({ onBackToLi
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
-
-    // Required fields
-    if (!formData.item_name.trim()) {
-      errs.item_name = 'This field is required.';
-    }
-    if (!formData.stock_date) {
-      errs.stock_date = 'This field is required.';
-    }
-    if (!formData.group_name.trim()) {
-      errs.group_name = 'This field is required.';
-    }
-    if (!formData.stock_type) {
-      errs.stock_type = 'This field is required.';
-    }
-    if (!formData.unit.trim()) {
-      errs.unit = 'This field is required.';
-    }
-    if (!formData.entry_no.trim()) {
-      errs.entry_no = 'This field is required.';
-    }
 
     // Validate numeric fields if entered (allow negative, zero, decimal)
     const numericFields = [
@@ -123,17 +103,25 @@ export const MetalStockAddPage: React.FC<MetalStockAddPageProps> = ({ onBackToLi
             errs[f] = 'Max 3 decimal places allowed.';
           }
         }
-      } else {
-        errs[f] = 'This field is required.';
       }
     });
+
+    // Validate stock_date format if provided
+    if (formData.stock_date && !/^\d{4}-\d{2}-\d{2}$/.test(formData.stock_date)) {
+      errs.stock_date = 'Stock Date must be in YYYY-MM-DD format.';
+    }
+
+    // Validate stock_type if provided
+    if (formData.stock_type && !['Finished', 'Raw', 'Unfinish', 'Dust', 'Quality'].includes(formData.stock_type)) {
+      errs.stock_type = 'Invalid stock type.';
+    }
 
     setErrors(errs);
     const firstInvalid = Object.keys(errs)[0];
     if (firstInvalid) {
       setTimeout(() => {
         const el = (document.querySelector(`[name="${firstInvalid}"]`) ||
-                    document.querySelector('.border-red-400, .border-red-500')) as HTMLElement | null;
+          document.querySelector('.border-red-400, .border-red-500')) as HTMLElement | null;
         if (el) {
           el.focus();
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -246,21 +234,15 @@ export const MetalStockAddPage: React.FC<MetalStockAddPageProps> = ({ onBackToLi
                 {/* Stock Date */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Stock Date <span className="text-red-500">*</span>
+                    Stock Date
                   </label>
                   <input
                     type="date"
                     name="stock_date"
                     value={formData.stock_date}
                     onChange={(e) => handleChange('stock_date', e.target.value)}
-                    onBlur={() => {
-                      if (!formData.stock_date) {
-                        setErrors((prev) => ({ ...prev, stock_date: 'This field is required.' }));
-                      }
-                    }}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:ring-blue-500 ${
-                      errors.stock_date ? 'border-red-400 bg-red-50' : 'border-slate-300'
-                    }`}
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:ring-blue-500 ${errors.stock_date ? 'border-red-400 bg-red-50' : 'border-slate-300'
+                      }`}
                   />
                   {errors.stock_date && <p className="text-[11px] text-red-500 mt-0.5">{errors.stock_date}</p>}
                 </div>
@@ -283,26 +265,20 @@ export const MetalStockAddPage: React.FC<MetalStockAddPageProps> = ({ onBackToLi
                   </datalist>
                 </div>
 
-                {/* Item Name (Required) */}
+                {/* Item Name */}
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Item Name <span className="text-red-500">*</span>
+                    Item Name
                   </label>
                   <input
                     type="text"
                     name="item_name"
                     value={formData.item_name}
                     onChange={(e) => handleChange('item_name', e.target.value)}
-                    onBlur={() => {
-                      if (!formData.item_name.trim()) {
-                        setErrors((prev) => ({ ...prev, item_name: 'This field is required.' }));
-                      }
-                    }}
                     placeholder="e.g. 7T D PAYAL"
                     list="item-options"
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:ring-blue-500 uppercase font-semibold ${
-                      errors.item_name ? 'border-red-400 bg-red-50' : 'border-slate-300'
-                    }`}
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus-ring-2 focus:ring-blue-500 uppercase font-semibold ${errors.item_name ? 'border-red-400 bg-red-50' : 'border-slate-300'
+                      }`}
                   />
                   <datalist id="item-options">
                     {filterOptions.items.map((it) => (

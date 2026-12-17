@@ -274,8 +274,11 @@ class AccountingVoucherController {
             echo json_encode(['success' => false, 'message' => 'Invalid voucher type']);
             return;
         }
+        if ($voucherType === 'SALE' && isset($data['payment_entries'])) {
+            $data['entries'] = self::buildSaleEntries($data);
+        }
         $hasEntries = !empty($data['entries']) && is_array($data['entries']);
-        $hasPurchaseItems = $voucherType === 'PURCHASE' && (!empty($data['purchase_items']) || !empty($data['material_entries']));
+        $hasPurchaseItems = in_array($voucherType, ['PURCHASE','SALE']) && (!empty($data['purchase_items']) || !empty($data['material_entries']));
         if (empty($data['account_id']) && !$hasEntries && !$hasPurchaseItems) {
             http_response_code(422);
             echo json_encode(['success' => false, 'message' => 'Account is required']);
@@ -353,6 +356,7 @@ class AccountingVoucherController {
                 'mnarr'      => $data['material_narration'] ?? null,
             ]);
             $voucherId = (int)$db->lastInsertId();
+            self::saveFinalWeights($db, $voucherId, $data);
 
             // Post accounting entries
             if ($hasEntries) {
@@ -366,7 +370,7 @@ class AccountingVoucherController {
                         'narration'   => $e['narration'] ?? ($data['narration'] ?? ''),
                     ];
                 }
-                if ($voucherType !== 'PURCHASE' || empty($data['payment_entries'])) {
+                if (!in_array($voucherType, ['PURCHASE','SALE']) || empty($data['payment_entries'])) {
                     self::assertNoSameAccountBothSides($normalized);
                 }
                 self::applyPartyFine($normalized, $data, $voucherType);
@@ -409,7 +413,7 @@ class AccountingVoucherController {
 
             // Persist Payment Splits & update voucher paid/outstanding balance if provided
             if (isset($data['payment_entries']) && is_array($data['payment_entries'])) {
-                self::savePaymentEntries($db, $voucherId, $amount, $data['payment_entries']);
+                self::savePaymentEntries($db, $voucherId, $amount, $data['payment_entries'], $voucherType === 'SALE');
             }
 
             // Persist Voucher Adjustments (Adjust, Gold/Silver Bhav, Transfer, Balance Adjust, Commission)
@@ -456,6 +460,9 @@ class AccountingVoucherController {
                 throw new \Exception("Duplicate voucher number {$voucherNo} already exists in series '{$series}'.");
             }
 
+            if ($voucherType === 'SALE' && isset($data['payment_entries'])) {
+                $data['entries'] = self::buildSaleEntries($data);
+            }
             $hasEntries = !empty($data['entries']) && is_array($data['entries']);
             $accId = (int)($data['account_id'] ?? $v['account_id']);
             $secAccId = array_key_exists('second_account_id', $data)
@@ -499,6 +506,7 @@ class AccountingVoucherController {
                 'mnarr'      => array_key_exists('material_narration', $data) ? $data['material_narration'] : ($v['material_narration'] ?? null),
                 'id'         => $id,
             ]);
+            self::saveFinalWeights($db, $id, $data);
 
             if ($hasEntries) {
                 $normalized = [];
@@ -511,7 +519,7 @@ class AccountingVoucherController {
                         'narration'   => $e['narration'] ?? ($data['narration'] ?? ''),
                     ];
                 }
-                if ($voucherType !== 'PURCHASE' || empty($data['payment_entries'])) {
+                if (!in_array($voucherType, ['PURCHASE','SALE']) || empty($data['payment_entries'])) {
                     self::assertNoSameAccountBothSides($normalized);
                 }
                 self::applyPartyFine($normalized, $data, $voucherType);
@@ -538,7 +546,7 @@ class AccountingVoucherController {
             }
 
             if (isset($data['payment_entries']) && is_array($data['payment_entries'])) {
-                self::savePaymentEntries($db, $id, $amount, $data['payment_entries']);
+                self::savePaymentEntries($db, $id, $amount, $data['payment_entries'], $voucherType === 'SALE');
             }
 
             if (isset($data['adjustments']) && is_array($data['adjustments'])) {
@@ -688,7 +696,7 @@ class AccountingVoucherController {
      * Purchase reduces the party metal balance, so the frontend sends negative values.
      */
     private static function applyPartyFine(array &$entries, array $data, string $voucherType): void {
-        if ($voucherType !== 'PURCHASE') return;
+        if (!in_array($voucherType, ['PURCHASE','SALE'])) return;
         $supplierLedgerId = (int)($data['supplier_ledger_id'] ?? 0);
         $fineGold = round((float)($data['party_fine_gold'] ?? 0), 3);
         $fineSilver = round((float)($data['party_fine_silver'] ?? 0), 3);
@@ -696,7 +704,7 @@ class AccountingVoucherController {
 
         $target = null;
         foreach ($entries as $i => $e) {
-            if ((int)($e['ledger_id'] ?? 0) === $supplierLedgerId && (float)($e['credit'] ?? $e['credit_amount'] ?? 0) > 0) {
+            if ((int)($e['ledger_id'] ?? 0) === $supplierLedgerId && (float)($voucherType === 'SALE' ? ($e['debit'] ?? $e['debit_amount'] ?? 0) : ($e['credit'] ?? $e['credit_amount'] ?? 0)) > 0) {
                 $target = $i;
                 break;
             }
@@ -723,6 +731,22 @@ class AccountingVoucherController {
 
         $entries[$target]['fine_gold'] = $fineGold;
         $entries[$target]['fine_silver'] = $fineSilver;
+    }
+
+    /** Sale: Dr party / Cr Sales, plus one pair per receipt or payment. */
+    private static function buildSaleEntries(array $data): array {
+        $entries = self::buildAutoEntries('SALE', $data, null);
+        $party = (int)($entries[0]['ledger_id'] ?? $data['supplier_ledger_id'] ?? 0);
+        foreach (($data['payment_entries'] ?? []) as $p) {
+            $amt = round((float)($p['amount'] ?? 0), 2);
+            $ledger = (int)($p['ledger_id'] ?? 0);
+            if ($amt <= 0 || !$ledger || !$party) continue;
+            $in = strtoupper($p['txn_type'] ?? '') === 'RECEIPT';
+            $narr = $p['narration'] ?? ($data['narration'] ?? '');
+            $entries[] = ['ledger_id' => $in ? $ledger : $party, 'debit' => $amt, 'credit' => 0, 'narration' => $narr];
+            $entries[] = ['ledger_id' => $in ? $party : $ledger, 'debit' => 0, 'credit' => $amt, 'narration' => $narr];
+        }
+        return $entries;
     }
 
     private static function buildAutoEntries(string $voucherType, array $data, $db): array {
@@ -785,8 +809,9 @@ class AccountingVoucherController {
            ->execute(['vid' => $voucherId]);
 
         $defaultStampId = (int)($db->query("SELECT id FROM purity_stamps ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
+        // voucher_items.item_id references the Item Master (items.id) - NOT metal_stock.id or stock_items.id.
         $itemLookup = $db->prepare("
-            SELECT i.id, i.name, c.metal_type
+            SELECT i.id, COALESCE(NULLIF(i.name, ''), i.group_name, '') AS name, c.metal_type
             FROM items i
             LEFT JOIN categories c ON c.id = i.category_id
             WHERE i.id = :id LIMIT 1
@@ -809,10 +834,21 @@ class AccountingVoucherController {
         $netGoldFine = 0.0;
         $netSilverFine = 0.0;
 
-        foreach ($materialEntries as $row) {
+        foreach (array_values($materialEntries) as $rowIdx => $row) {
+            $rowNo = $rowIdx + 1;
+            if (!is_array($row)) {
+                continue;
+            }
             $itemId = (int)($row['item_id'] ?? 0);
             $grWt = (float)($row['gross_weight'] ?? 0);
-            if ($itemId <= 0 || $grWt <= 0) {
+            if ($itemId <= 0 && $grWt <= 0) {
+                continue; // completely blank row
+            }
+            if ($itemId <= 0) {
+                // Previously such a row was dropped silently, losing the entered weight.
+                throw new \Exception("Material entry row {$rowNo}: please select a material item.");
+            }
+            if ($grWt <= 0) {
                 continue;
             }
 
@@ -822,7 +858,12 @@ class AccountingVoucherController {
             $itemLookup->execute(['id' => $itemId]);
             $itemInfo = $itemLookup->fetch(PDO::FETCH_ASSOC);
             if (!$itemInfo) {
-                throw new \Exception("Invalid material item ID: {$itemId}");
+                $label = trim((string)($row['item_name'] ?? ''));
+                $labelTxt = $label !== '' ? " ('{$label}')" : '';
+                throw new \Exception(
+                    "Invalid material item ID: {$itemId}{$labelTxt} in material entry row {$rowNo}. "
+                    . "It does not exist in the Item Master. Please re-select the item and save again."
+                );
             }
 
             $tunch = max(0.0, min(100.0, (float)($row['tunch'] ?? $row['purity_touch'] ?? 0)));
@@ -837,7 +878,7 @@ class AccountingVoucherController {
                 ? round((float)$row['amount'], 2)
                 : $calc['metal_amount'];
 
-            $metalType = strtoupper(trim((string)($row['metal_type'] ?? $itemInfo['category_metal_type'] ?? '')));
+            $metalType = strtoupper(trim((string)($row['metal_type'] ?? $itemInfo['metal_type'] ?? '')));
             if ($metalType === '') {
                 $metalType = str_contains(strtoupper($itemInfo['name']), 'GOLD') ? 'GOLD' : 'SILVER';
             }
@@ -975,7 +1016,27 @@ class AccountingVoucherController {
     /**
      * Save Payment Splits against a voucher without duplicates and sync paid/outstanding amounts.
      */
-    private static function savePaymentEntries(PDO $db, int $voucherId, float $netAmount, array $payments): void {
+    /**
+     * Gold / Fine from the Final Amount / Adjust popup. Informational only: no postings.
+     * Requires db/migrate_purchase_final_gold_fine.sql.
+     */
+    private static function saveFinalWeights(PDO $db, int $voucherId, array $data): void {
+        if (!array_key_exists('final_gold', $data) && !array_key_exists('final_fine', $data)) return;
+
+        $gold = round((float)($data['final_gold'] ?? 0), 3);
+        $fine = round((float)($data['final_fine'] ?? 0), 3);
+
+        if (!$db->query("SHOW COLUMNS FROM vouchers LIKE 'final_fine'")->fetch()) {
+            // Keep ordinary saves working before the migration, but never drop entered values silently.
+            if ($gold == 0.0 && $fine == 0.0) return;
+            throw new \Exception('Run db/migrate_purchase_final_gold_fine.sql to save Gold and Fine.');
+        }
+
+        $db->prepare("UPDATE vouchers SET final_gold = :gold, final_fine = :fine WHERE id = :id")
+           ->execute(['gold' => $gold, 'fine' => $fine, 'id' => $voucherId]);
+    }
+
+    private static function savePaymentEntries(PDO $db, int $voucherId, float $netAmount, array $payments, bool $isSale = false): void {
         $db->prepare("DELETE FROM payment_splits WHERE voucher_id = :vid")->execute(['vid' => $voucherId]);
 
         $insStmt = $db->prepare("
@@ -1028,7 +1089,7 @@ class AccountingVoucherController {
                 'tunch'    => round((float)($p['tunch'] ?? 0), 2),
                 'fine'     => round((float)($p['fine_weight'] ?? 0), 3),
             ]);
-            if ($txnType === 'RECEIPT') {
+            if (($txnType === 'RECEIPT') !== $isSale) {
                 $totalPaid -= $amt;
             } else {
                 $totalPaid += $amt;

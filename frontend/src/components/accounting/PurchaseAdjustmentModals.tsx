@@ -437,21 +437,31 @@ export const FinalAmountModal: React.FC<{
   discount: number;
   cashPaid: number;
   changeToAccountId: number;
-  onSave: (vals: { discount: number; cashPaid: number; finalAmount: number; changeToAccountId: number }) => void;
+  gold: number;
+  fine: number;
+  onSave: (vals: { discount: number; cashPaid: number; finalAmount: number; changeToAccountId: number; gold: number; fine: number }) => void;
   onCancel: () => void;
-}> = ({ isOpen, ledgerOptions, billTotal, discount, cashPaid, changeToAccountId, onSave, onCancel }) => {
+}> = ({ isOpen, ledgerOptions, billTotal, discount, cashPaid, changeToAccountId, gold, fine, onSave, onCancel }) => {
   const [discStr, setDiscStr] = useState('0.00');
   const [paidStr, setPaidStr] = useState('0.00');
   const [accId, setAccId] = useState<number>(0);
+  const [goldStr, setGoldStr] = useState('0.000');
+  const [fineStr, setFineStr] = useState('0.000');
   const [error, setError] = useState<string | null>(null);
+
+  const setWeight = (val: string, set: (v: string) => void) => {
+    if (val === '' || /^\d*\.?\d{0,3}$/.test(val)) set(val);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
+    setGoldStr(gold.toFixed(3));
+    setFineStr(fine.toFixed(3));
     setDiscStr(discount.toFixed(2));
     setPaidStr(cashPaid.toFixed(2));
     setAccId(changeToAccountId || 0);
     setError(null);
-  }, [isOpen, discount, cashPaid, changeToAccountId]);
+  }, [isOpen, discount, cashPaid, changeToAccountId, gold, fine]);
 
   const d = Math.max(0, parseFloat(discStr) || 0);
   const p = Math.max(0, parseFloat(paidStr) || 0);
@@ -461,14 +471,14 @@ export const FinalAmountModal: React.FC<{
   const handleSave = () => {
     if (d > billTotal) { setError('Discount cannot exceed Bill Total.'); return; }
     if (p > 0 && accId <= 0) { setError('Please select Change To A/c for Cash Paid.'); return; }
-    onSave({ discount: d, cashPaid: p, finalAmount: finalAmt, changeToAccountId: accId });
+    onSave({ discount: d, cashPaid: p, finalAmount: finalAmt, changeToAccountId: accId, gold: parseFloat(goldStr) || 0, fine: parseFloat(fineStr) || 0 });
   };
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-      <div className="w-full max-w-sm bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-sm max-h-[90vh] bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-y-auto">
         <div className="px-4 py-2.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-white/[0.03]">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Final Amount / Adjust</h3>
@@ -497,6 +507,16 @@ export const FinalAmountModal: React.FC<{
             <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Net.Bal.</label>
             <input type="text" readOnly value={netBal.toFixed(2)}
               className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.03] font-mono font-bold text-right text-amber-700 dark:text-amber-300" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Gold</label>
+            <input type="text" inputMode="decimal" value={goldStr} placeholder="0.000" onChange={(e) => setWeight(e.target.value, setGoldStr)}
+              className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Fine</label>
+            <input type="text" inputMode="decimal" value={fineStr} placeholder="0.000" onChange={(e) => setWeight(e.target.value, setFineStr)}
+              className="w-40 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 font-mono text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
           </div>
           <div className="flex items-center justify-between gap-3">
             <label className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Change To A/c</label>

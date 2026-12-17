@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Plus, RefreshCw, Download, Edit2, Trash2, Loader2, Printer, FileDown,
-  Power, Users2, ChevronLeft, ChevronRight,
+  Power, Users2, Eye, ChevronLeft, ChevronRight,
   MapPin, Phone, Coins
 } from 'lucide-react';
 import { printReport, downloadReportPdf, ReportPdfOptions } from '../../utils/reportPdf';
@@ -25,6 +25,7 @@ export const KarigarListPage: React.FC<Props> = ({ onNavigateAdd, onNavigateEdit
     document.title = 'Karigar | Rudra Silver';
   }, []);
 
+  const [viewing, setViewing]       = useState<any>(null);
   const [items, setItems]           = useState<KarigarRecord[]>([]);
   const [total, setTotal]           = useState(0);
   const [loading, setLoading]       = useState(true);
@@ -128,186 +129,149 @@ export const KarigarListPage: React.FC<Props> = ({ onNavigateAdd, onNavigateEdit
 
   const setPage = (p: number) => setFilters(f => ({ ...f, page: p }));
 
-  return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
-      {/* Header */}
-      <div className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center border border-blue-200">
-            <Users2 className="w-5 h-5 text-blue-600" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold text-slate-900">Karigar Master</h1>
-            <p className="text-xs text-slate-500">{total} karigar(s) registered</p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={async () => printReport(await buildReportOptions())} className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50">
-            <Printer className="w-3.5 h-3.5" /> Print
-          </button>
-          <button onClick={async () => downloadReportPdf(await buildReportOptions())} className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100">
-            <FileDown className="w-3.5 h-3.5" /> PDF
-          </button>
-          <button onClick={handleExport} className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50">
-            <Download className="w-3.5 h-3.5" /> Export CSV
-          </button>
-          <button onClick={load} className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50">
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
-          <button onClick={onNavigateAdd} className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700">
-            <Plus className="w-3.5 h-3.5" /> Add Karigar
-          </button>
-        </div>
-      </div>
+  const limit = filters.limit ?? 25;
+  const page = filters.page ?? 1;
+  const card = 'bg-white dark:bg-[#12161f] rounded-2xl border border-slate-200 dark:border-white/10 shadow-xs';
+  const plain = 'px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1a1f2b] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer';
+  const field = 'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#0d1017] text-xs text-slate-800 dark:text-slate-100';
+  const act = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer';
+  const none = <span className="text-slate-400">—</span>;
 
-      {/* Main content */}
-      <div className="flex-1 flex flex-col">
-        {/* Filters */}
-        <div className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap gap-3 items-center">
-          <div className="relative flex-1 min-w-[280px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by name, code, mobile..."
-              value={filters.search}
-              onChange={e => setFilters(f => ({ ...f, search: e.target.value, page: 1 }))}
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+  return (
+    <div className="kl-page flex-1 p-4 sm:p-6 max-w-[1600px] mx-auto w-full space-y-4">
+      <div className={`${card} p-5`}>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-white/10">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-11 h-11 rounded-xl bg-amber-500 flex items-center justify-center text-white shadow-md shadow-amber-500/20 shrink-0">
+              <Users2 className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Karigar Management</h1>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">Karigar List</span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
+                Dashboard &nbsp;/&nbsp; Karigar Management &nbsp;/&nbsp; <span className="text-slate-800 dark:text-slate-200">Karigar List</span>
+              </p>
+            </div>
           </div>
-          <select
-            value={filters.city}
-            onChange={e => setFilters(f => ({ ...f, city: e.target.value, page: 1 }))}
-            className="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={async () => printReport(await buildReportOptions())} className={plain}><Printer className="w-3.5 h-3.5" /> Print</button>
+            <button type="button" onClick={async () => downloadReportPdf(await buildReportOptions())} className={plain}><FileDown className="w-3.5 h-3.5" /> PDF</button>
+            <button type="button" onClick={handleExport} className={plain}><Download className="w-3.5 h-3.5" /> CSV</button>
+            <button type="button" onClick={load} disabled={loading} title="Refresh list" className={plain}>
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button type="button" onClick={onNavigateAdd} className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+              <Plus className="w-4 h-4" /> <span>Add Karigar</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-4 flex items-center space-x-2.5">
+          <div className="w-1.5 h-5 bg-amber-500 rounded-full" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight">Karigar List</h2>
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">({total} {total === 1 ? 'record' : 'records'})</span>
+        </div>
+
+        <div className="kl-filters mt-4 pt-4 border-t border-slate-100 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input type="text" placeholder="Search by name, code, mobile..." value={filters.search}
+              onChange={e => setFilters(f => ({ ...f, search: e.target.value, page: 1 }))} className={`${field} pl-9`} />
+          </div>
+          <select value={filters.city} onChange={e => setFilters(f => ({ ...f, city: e.target.value, page: 1 }))} className={field}>
             <option value="">All Cities</option>
             {cities.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
-          <select
-            value={filters.is_active}
-            onChange={e => setFilters(f => ({ ...f, status: e.target.value, page: 1 }))}
-            className="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
+          <select value={filters.status ?? ''} onChange={e => setFilters(f => ({ ...f, status: e.target.value, page: 1 }))} className={field}>
             <option value="">All Status</option>
             <option value="Active">Active</option>
             <option value="Inactive">Inactive</option>
           </select>
-          <button
-            onClick={() => setFilters({ search: '', city: '', is_active: '', sort_by: 'name', sort_order: 'ASC', page: 1, limit: 25 })}
-            className="text-xs text-blue-600 hover:underline ml-2">Reset
-          </button>
-        </div>
-
-        {/* Table */}
-        <div className="flex-1 overflow-hidden">
-          {error && <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-600 text-sm mb-3">⚠ {error}</div>}
-          {loading ? (
-            <div className="flex-1 min-h-[300px] flex items-center justify-center py-8 text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin text-blue-500" />
-              <span className="ml-2 font-medium">Loading Karigar list...</span>
-            </div>
-          ) : items.length === 0 ? (
-            <div className="flex-1 min-h-[300px] items-center justify-center text-slate-500 text-sm">
-              No Karigars found. Use the button above to add a new karigar.
-            </div>
-          ) : (
-            <div className="bg-white rounded-xl border border-slate-200 overflow-shadow-sm">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200">
-                    <th className="px-4 py-3 text-left font-semibold text-slate-600">Code</th>
-                    <th className="px-4 py-3 text-left font-semibold text-slate-600">Karigar Name</th>
-                    <th className="px-4 py-3 text-left font-semibold text-slate-600">Mobile</th>
-                    <th className="px-4 py-3 text-left font-semibold text-slate-600">City</th>
-                    <th className="px-4 py-3 text-right font-semibold text-slate-600">Silver Fine (g)</th>
-                    <th className="px-4 py-3 text-right font-semibold text-slate-600">Amount (₹)</th>
-                    <th className="px-4 py-3 text-center font-semibold text-slate-600">Issues</th>
-                    <th className="px-4 py-3 text-center font-semibold text-slate-600">Status</th>
-                    <th className="px-4 py-3 text-center font-semibold text-slate-600">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {items.length === 0 ? (
-                    <tr><td colSpan={9} className="text-center py-12 text-slate-400">No Karigars found.</td></tr>
-                  ) : items.map(k => (
-                    <tr key={k.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-4 py-3 font-mono font-semibold text-blue-600">{k.karigar_code}</td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-800">{k.karigar_name}</div>
-                        {k.state && <div className="text-slate-400 text-[11px]">{k.state}</div>}
-                      </td>
-                      <td className="px-4 py-3 text-slate-500">{k.mobile || '—'}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1 text-slate-500">
-                          <MapPin className="w-3 h-3 text-slate-400" />
-                          {k.city || '—'}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-700">
-                        {Number(k.opening_silver_balance).toFixed(3)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-700">
-                        ₹{Number(k.opening_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="px-4 py-3 text-center text-slate-500">
-                        {0}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${'bg-green-100 text-green-700'}`}>
-                          {k.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button onClick={() => onNavigateEdit(k.id)} title="Edit"
-                            className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-600 transition-colors">
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button onClick={() => handleToggle(k)} title='Toggle'
-                            className="p-1.5 rounded-lg transition-colors hover:bg-orange-50 text-orange-500">
-                            <Power className="w-3.5 h-3.5" />
-                          </button>
-                          <button onClick={() => handleDelete(k)} title="Delete"
-                            className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition-colors">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <button type="button" onClick={() => setFilters({ search: '', city: '', status: '', sort_by: 'name', sort_order: 'ASC', page: 1, limit: 25 })}
+            className="justify-self-start text-xs text-amber-700 dark:text-amber-400 hover:underline">Reset</button>
         </div>
       </div>
 
-      {/* Pagination */}
-      <div className="bg-white border-t border-slate-200 px-6 py-3 flex items-center justify-between">
-        <span className="text-xs text-slate-500">
-          Showing {((filters.page ?? 1) - 1) * (filters.limit ?? 25) + 1}–{Math.min((filters.page ?? 1) * (filters.limit ?? 25), total)} of {total}
-        </span>
-        <div className="flex gap-1">
-          <button onClick={() => setPage(Math.max(1, (filters.page ?? 1) - 1))} disabled={(filters.page ?? 1) <= 1}
-            className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-50">
-            <ChevronLeft className="w-3.5 h-3.5" />
-            <span>Previous</span>
-          </button>
-          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            const p = i + 1;
-            return (
-              <button key={p} onClick={() => setPage(p)}
-                className={`w-7 h-7 text-xs rounded-lg border ${filters.page === p ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-200 hover:bg-slate-50'}`}>
-                {p}
+      {error && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-600 text-sm">
+          ⚠ {error} <button type="button" onClick={() => load()} className="ml-2 font-semibold underline">Try again</button>
+        </div>
+      )}
+
+      <div className={`${card} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[700px]">
+            <thead>
+              <tr className="bg-slate-50/90 dark:bg-[#1a1f2b] border-b border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-100 font-bold text-xs whitespace-nowrap">
+                <th className="py-3 px-4 border-r border-slate-200 dark:border-white/10 min-w-[200px]">Name</th>
+                <th className="py-3 px-3.5 border-r border-slate-200 dark:border-white/10 min-w-[140px]">Mobile</th>
+                <th className="py-3 px-3.5 border-r border-slate-200 dark:border-white/10 min-w-[140px]">City</th>
+                <th className="py-3 px-3.5 border-r border-slate-200 dark:border-white/10 min-w-[120px]">Country</th>
+                <th className="py-3 px-3 text-center min-w-[200px]">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+              {loading ? (
+                <tr><td colSpan={5} className="py-12 text-center text-slate-400">
+                  <Loader2 className="w-6 h-6 animate-spin text-amber-500 inline mr-2" /> Loading Karigar list...
+                </td></tr>
+              ) : items.length === 0 ? (
+                <tr><td colSpan={5} className="py-12 text-center text-slate-500">
+                  No Karigars found.
+                  <button type="button" onClick={onNavigateAdd} className="ml-2 font-semibold text-amber-700 dark:text-amber-400 underline">Add Karigar</button>
+                </td></tr>
+              ) : items.map((k: any) => (
+                <tr key={k.id} className="hover:bg-amber-50/40 dark:hover:bg-white/5 transition-colors duration-150 text-slate-800 dark:text-slate-200">
+                  <td className="py-3 px-4 border-r border-slate-100 dark:border-white/10 font-semibold text-slate-900 dark:text-slate-100">{k.karigar_name}</td>
+                  <td className="py-3 px-3.5 border-r border-slate-100 dark:border-white/10 text-slate-600 whitespace-nowrap">{k.mobile || none}</td>
+                  <td className="py-3 px-3.5 border-r border-slate-100 dark:border-white/10 font-medium text-slate-700 whitespace-nowrap">{k.city || none}</td>
+                  <td className="py-3 px-3.5 border-r border-slate-100 dark:border-white/10 text-slate-600 whitespace-nowrap">{k.country || 'India'}</td>
+                  <td className="py-2.5 px-3 text-center whitespace-nowrap print:hidden">
+                    <div className="flex items-center justify-center space-x-1.5">
+                      <button type="button" title="View Karigar Details" onClick={() => setViewing(k)} className={`${act} bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-slate-700 dark:text-slate-200`}><Eye className="w-3.5 h-3.5" /> View</button>
+                      <button type="button" title="Edit Karigar" onClick={() => onNavigateEdit(k.id)} className={`${act} bg-amber-500 hover:bg-amber-600 text-white`}><Edit2 className="w-3.5 h-3.5" /> Edit</button>
+                      <button type="button" title="Delete Karigar" onClick={() => handleDelete(k)} className={`${act} bg-[#ef4444] hover:bg-[#dc2626] text-white`}><Trash2 className="w-3.5 h-3.5" /> Delete</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="px-4 py-3 border-t border-slate-200 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
+          <div>Showing <b>{total ? (page - 1) * limit + 1 : 0}</b> to <b>{Math.min(page * limit, total)}</b> of <b>{total}</b> records</div>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)} className={`${plain} disabled:opacity-40`}>Previous</button>
+            <span>{page} / {totalPages || 1}</span>
+            <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)} className={`${plain} disabled:opacity-40`}>Next</button>
+          </div>
+        </div>
+      </div>
+
+      {viewing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setViewing(null)}>
+          <div role="dialog" aria-modal="true" aria-label="Karigar details" className={`${card} w-full max-w-md p-6 space-y-3`} onClick={e => e.stopPropagation()}>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{viewing.karigar_name}</h3>
+            <dl className="grid grid-cols-2 gap-2 text-xs text-slate-700 dark:text-slate-200">
+              {[
+                ['Code', viewing.karigar_code], ['Mobile', viewing.mobile], ['City', viewing.city], ['State', viewing.state],
+                ['Silver Fine (g)', Number(viewing.opening_silver_balance || 0).toFixed(3)],
+                ['Amount (₹)', Number(viewing.opening_amount || 0).toFixed(2)], ['Status', viewing.status],
+              ].map(([label, value]) => (
+                <React.Fragment key={label}><dt className="text-slate-500 dark:text-slate-400">{label}</dt><dd className="font-semibold">{value || '—'}</dd></React.Fragment>
+              ))}
+            </dl>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => { handleToggle(viewing); setViewing(null); }} className={plain}>
+                <Power className="w-3.5 h-3.5" /> {viewing.status === 'Active' ? 'Deactivate' : 'Activate'}
               </button>
-            );
-          })}
-          <button onClick={() => setPage(Math.min(totalPages, (filters.page ?? 1) + 1))} disabled={(filters.page ?? 1) >= totalPages}
-            className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-50">
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span>Next</span>
-          </button>
+              <button type="button" onClick={() => setViewing(null)} className={plain}>Close</button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

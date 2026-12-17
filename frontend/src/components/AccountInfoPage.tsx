@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Contact, UserPlus } from 'lucide-react';
 import { CustomerListPage } from './customers/CustomerListPage';
 import { KarigarModulePage } from './karigar';
+import './AccountInfoPage.css';
 
 interface AccountInfoPageProps {
   initialTab?: 'customer' | 'karigar';
@@ -19,35 +20,21 @@ export const AccountInfoPage: React.FC<AccountInfoPageProps> = ({
   const [activeTab, setActiveTab] = useState<'customer' | 'karigar'>(initialTab);
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#080a0d]">
-      {/* Account Info Tab Bar */}
-      <div className="bg-white dark:bg-[#12161f] border-b border-slate-200 dark:border-white/10 px-4 md:px-6 pt-3">
-        <div className="max-w-[1600px] mx-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab('customer')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'customer'
-                ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <Contact className="w-4 h-4" />
-            <span>Customer</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('karigar')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'karigar'
-                ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Karigar</span>
-          </button>
+    <div className="account-info min-h-screen bg-[#f4f6f9] dark:bg-[#080a0d]">
+      {/* Account Info Tabs */}
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-4">
+        <div role="tablist" aria-label="Account type" className="grid grid-cols-2 gap-2 sm:gap-3 sm:max-w-xl">
+          {([
+            ['customer', 'Customer', Contact],
+            ['karigar', 'Karigar', UserPlus],
+          ] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={activeTab === id} onClick={() => setActiveTab(id)} className="ai-tab">
+              <span className="ai-tab-icon"><Icon className="w-4 h-4" /></span>
+              <span className="text-left">
+                <span className="block text-sm font-bold">{label}</span>
+              </span>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -59,7 +46,7 @@ export const AccountInfoPage: React.FC<AccountInfoPageProps> = ({
           onNavigateEdit={onNavigateCustomerEdit}
         />
       ) : (
-        <KarigarModulePage onBackToDashboard={onBackToDashboard} />
+        <KarigarModulePage listOnly onBackToDashboard={onBackToDashboard} />
       )}
     </div>
   );

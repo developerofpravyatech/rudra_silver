@@ -23,6 +23,7 @@ type Section =
 
 interface Props {
   onBackToDashboard: () => void;
+  listOnly?: boolean;
 }
 
 const NAV_TABS: { id: Section; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -37,7 +38,7 @@ const NAV_TABS: { id: Section; label: string; icon: React.FC<{ className?: strin
   { id: 'dia-stn-issue-rec', label: 'Dia/Stn Issue/Rec', icon: Gem },
 ];
 
-export const KarigarModulePage: React.FC<Props> = ({ onBackToDashboard }) => {
+export const KarigarModulePage: React.FC<Props> = ({ onBackToDashboard, listOnly = false }) => {
   const [section, setSection] = useState<Section>('master');
   const [subView, setSubView] = useState<'list' | 'add' | 'edit'>('list');
   const [editId, setEditId]   = useState<number>(0);
@@ -81,8 +82,9 @@ export const KarigarModulePage: React.FC<Props> = ({ onBackToDashboard }) => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#f4f6f9]">
+    <div className={`flex flex-col ${listOnly ? 'bg-transparent' : 'h-full bg-[#f4f6f9]'}`}>
       {/* Karigar Module Top Sub-Navigation */}
+      {!listOnly && (
       <div className="bg-white border-b border-slate-200 px-6 py-2 flex items-center gap-1.5 overflow-x-auto shrink-0">
         {NAV_TABS.map(tab => {
           const Icon = tab.icon;
@@ -103,9 +105,10 @@ export const KarigarModulePage: React.FC<Props> = ({ onBackToDashboard }) => {
           );
         })}
       </div>
+      )}
 
       {/* Active Section Content */}
-      <div className="flex-1 overflow-hidden">
+      <div className={listOnly ? 'flex-1 min-w-0' : 'flex-1 overflow-hidden'}>
         {renderContent()}
       </div>
     </div>

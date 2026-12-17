@@ -62,7 +62,10 @@ export const SearchableItemDropdown: React.FC<SearchableItemDropdownProps> = ({
       }
       return;
     }
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'Tab') {
+      setOpen(false);
+      setQuery('');
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setHighlight((prev) => (filtered.length ? (prev + 1) % filtered.length : 0));
     } else if (e.key === 'ArrowUp') {

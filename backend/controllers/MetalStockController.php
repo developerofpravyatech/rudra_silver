@@ -75,20 +75,14 @@ class MetalStockController {
     private static function validateData(array $body, bool $isUpdate = false): void {
         $errors = [];
 
-        if (!$isUpdate || array_key_exists('item_name', $body)) {
-            if (empty($body['item_name']) || trim((string)$body['item_name']) === '') {
-                $errors['item_name'] = 'Item Name is required.';
-            }
-        }
-
-        if (!$isUpdate || array_key_exists('stock_date', $body)) {
-            if (empty($body['stock_date']) || trim((string)$body['stock_date']) === '') {
-                $errors['stock_date'] = 'Stock Date is required.';
-            } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', trim((string)$body['stock_date']))) {
+        // Validate stock_date format if provided
+        if (!empty($body['stock_date']) && trim((string)$body['stock_date']) !== '') {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', trim((string)$body['stock_date']))) {
                 $errors['stock_date'] = 'Stock Date must be in YYYY-MM-DD format.';
             }
         }
 
+        // Validate stock_type if provided
         if (!empty($body['stock_type'])) {
             $allowedStockTypes = StockType::names();
             $matched = false;

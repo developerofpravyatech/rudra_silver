@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, X, Save, AlertCircle } from 'lucide-react';
 import { MetalNameSelect } from './MetalNameSelect';
+import { SearchableItemDropdown } from '../common/SearchableItemDropdown';
 import { fetchMetalStockFilterOptions } from '../../services/api';
 
 export interface PaymentEntryRow {
@@ -35,6 +36,8 @@ interface LedgerOpt {
 }
 
 interface Props {
+  // Hide the Account picker; the ledger then follows the payment mode.
+  hideAccount?: boolean;
   isOpen: boolean;
   paymentModes: string[];
   ledgerOptions: LedgerOpt[];
@@ -73,11 +76,14 @@ export const PurchasePaymentModal: React.FC<Props> = ({
   voucherTotal,
   onSave,
   onCancel,
+  hideAccount = false,
 }) => {
   const mergedModes = Array.from(new Set([...SCREENSHOT_MODES, ...paymentModes]));
   const defaultMode = mergedModes[0] || 'CASH';
   const [draft, setDraft] = useState<PaymentEntryRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Account Group chosen per row; it only narrows the Account list and is not saved.
+  const [rowGroups, setRowGroups] = useState<Record<number, string>>({});
   const [metalNames, setMetalNames] = useState<string[]>([]);
 
   useEffect(() => {
@@ -88,6 +94,7 @@ export const PurchasePaymentModal: React.FC<Props> = ({
     if (!isOpen) return;
     setDraft(entries.length > 0 ? entries.map((e) => ({ ...e })) : [createBlankPaymentRow(defaultMode)]);
     setError(null);
+    setRowGroups({});
   }, [isOpen, entries, defaultMode]);
 
   const updateField = (index: number, field: keyof PaymentEntryRow, val: any) => {
@@ -102,6 +109,7 @@ export const PurchasePaymentModal: React.FC<Props> = ({
           return { ...r, ledger_id: lid, ledger_name: opt?.ledger_name || '', bank_name: opt?.ledger_name || r.bank_name || '' };
         }
         const updated = { ...r, [field]: val };
+        if (hideAccount && field === 'payment_mode') Object.assign(updated, { ledger_id: 0, ledger_name: '' });
         const rate = parseFloat(updated.rate || '0') || 0;
         const tunch = parseFloat(updated.tunch || '0') || 0;
         const factor = tunch > 0 ? tunch / 100 : 1;
@@ -130,7 +138,13 @@ export const PurchasePaymentModal: React.FC<Props> = ({
 
   const handleSave = () => {
     setError(null);
-    const nonEmpty = draft.filter((r) => (parseFloat(r.amount) || 0) > 0 || r.ledger_id > 0);
+    const rowsToSave = draft.map((r) => {
+      if (!hideAccount || r.ledger_id > 0 || !(parseFloat(r.amount) > 0)) return r;
+      const name = r.payment_mode === 'CASH' ? 'cash in hand' : 'bank account';
+      const l = ledgerOptions.find((o) => o.ledger_name.trim().toLowerCase() === name);
+      return l ? { ...r, ledger_id: l.id, ledger_name: l.ledger_name } : r;
+    });
+    const nonEmpty = rowsToSave.filter((r) => (parseFloat(r.amount) || 0) > 0 || r.ledger_id > 0);
     for (let i = 0; i < nonEmpty.length; i++) {
       const r = nonEmpty[i];
       const amt = parseFloat(r.amount) || 0;
@@ -139,11 +153,32 @@ export const PurchasePaymentModal: React.FC<Props> = ({
         return;
       }
       if (r.ledger_id <= 0) {
-        setError(`Row ${i + 1}: Please select a Ledger / Bank Account.`);
+        setError(`Row ${i + 1}: ${hideAccount ? `No default ledger found for ${r.payment_mode}.` : 'Please select an Account.'}`);
         return;
       }
     }
     onSave(nonEmpty);
+  };
+
+  // SearchableItemDropdown works on strings, so keep a unique label for every ledger.
+  const accountByLabel = new Map<string, number>();
+  const labelById = new Map<number, string>();
+  ledgerOptions.forEach((l) => {
+    let label = l.group_name ? `${l.ledger_name} (${l.group_name})` : l.ledger_name;
+    if (accountByLabel.has(label)) label = `${label} [${l.ledger_code || l.id}]`;
+    accountByLabel.set(label, l.id);
+    labelById.set(l.id, label);
+  });
+  const ALL_GROUPS = 'All Groups';
+  const groupNames = [ALL_GROUPS, ...ledgerOptions.map((l) => l.group_name)];
+  const labelsForGroup = (group: string) =>
+    ledgerOptions.filter((l) => !group || l.group_name === group).map((l) => labelById.get(l.id) as string);
+
+  const selectGroup = (idx: number, name: string) => {
+    const group = name === ALL_GROUPS ? '' : name;
+    setRowGroups((prev) => ({ ...prev, [idx]: group }));
+    const current = ledgerOptions.find((l) => l.id === draft[idx].ledger_id);
+    if (group && current && current.group_name !== group) updateField(idx, 'ledger_id', 0);
   };
 
   if (!isOpen) return null;
@@ -206,6 +241,30 @@ export const PurchasePaymentModal: React.FC<Props> = ({
 
 
                   <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Account Group</label>
+                    <SearchableItemDropdown
+                      value={rowGroups[idx] ?? ledgerOptions.find((l) => l.id === row.ledger_id)?.group_name ?? ''}
+                      items={groupNames}
+                      onChange={(name) => selectGroup(idx, name)}
+                      placeholder="All Groups"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                    />
+                  </div>
+
+                  {!hideAccount && (
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Account</label>
+                    <SearchableItemDropdown
+                      value={row.ledger_id > 0 ? labelById.get(row.ledger_id) || row.ledger_name : ''}
+                      items={labelsForGroup(rowGroups[idx] || '')}
+                      onChange={(label) => updateField(idx, 'ledger_id', accountByLabel.get(label) || 0)}
+                      placeholder="Search account..."
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                    />
+                  </div>
+                  )}
+
+                  <div className={hideAccount ? 'sm:col-span-6' : 'sm:col-span-2'}>
                     <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Amount (₹)</label>
                     <input
                       type="text"
