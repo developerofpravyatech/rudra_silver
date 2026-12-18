@@ -978,11 +978,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const otherAdjRows = adjustments.filter((a) => a.adj_category !== 'ADD' && a.adj_category !== 'LESS' && a.adj_category !== 'ROUND_OFF');
   const signedAdjustmentWeight = (a: (typeof adjustments)[number], field: 'gold_weight' | 'silver_weight') => {
     const wt = parseFloat(a[field] || '0') || 0;
-    return a.adj_category === 'ADJUST' && a.txn_side === 'CR' ? -wt : wt;
+    return (a.adj_category === 'ADJUST' || a.adj_category === 'BALANCE_ADJUST') && a.txn_side === 'CR' ? -wt : wt;
   };
   const otherAdjustmentsAmt = otherAdjRows.reduce((s, a) => {
     const amt = parseFloat(a.amount) || 0;
-    if (a.adj_category === 'ADJUST' && a.txn_side === 'CR') return s - amt;
+    if ((a.adj_category === 'ADJUST' || a.adj_category === 'BALANCE_ADJUST') && a.txn_side === 'CR') return s - amt;
     return s + amt;
   }, 0);
   const otherAdjustmentsGold = otherAdjRows.reduce((s, a) => s + signedAdjustmentWeight(a, 'gold_weight'), 0);
@@ -2426,6 +2426,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 )}
               </button>
 
+              <button type="button" onClick={() => setTransferModalCat('BALANCE_ADJUST')}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200/70 cursor-pointer">
+                9-Bal. Adjust
+                {adjustments.filter((x) => x.adj_category === 'BALANCE_ADJUST').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((x) => x.adj_category === 'BALANCE_ADJUST').length}</span>
+                )}
+              </button>
+
 
 
 
@@ -2551,12 +2559,13 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             transferModalCat === 'TRANSFER'
               ? 'TRANSFER'
               : transferModalCat === 'BALANCE_ADJUST'
-                ? '9-Balance Adjust'
+                ? 'BALANCE ADJUST'
                 : '3-Adjust'
           }
           ledgerOptions={ledgerOptions}
           accountBalances={ledgerBalances}
           initial={adjustments.find((a) => a.adj_category === (transferModalCat || 'ADJUST')) || null}
+          defaultLedgerName={!isSale && transferModalCat === 'BALANCE_ADJUST' ? 'DIFF.A/C' : undefined}
           onSave={(item) => {
             setAdjustments((prev) => [...prev.filter((x) => x.adj_category !== item.adj_category), item]);
             setTransferModalCat(null);

@@ -234,6 +234,21 @@ class StockStatusController {
     }
 
     /**
+     * GET /api/stock-status/options[?include_id=]
+     * Lightweight id / item_name / unit list for dropdowns (Item Master Stock List).
+     */
+    public static function options(): void {
+        try {
+            $includeId = isset($_GET['include_id']) && (int)$_GET['include_id'] > 0
+                ? (int)$_GET['include_id']
+                : null;
+            Response::json(StockStatus::getOptions($includeId));
+        } catch (Exception $e) {
+            Response::error($e->getMessage(), 500);
+        }
+    }
+
+    /**
      * GET /api/stock-status/export-all
      * Fetch all matching records without pagination for client-side export
      */

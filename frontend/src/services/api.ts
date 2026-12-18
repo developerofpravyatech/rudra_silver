@@ -1,4 +1,4 @@
-import { Account, InventoryTag, DailyRates, DailySummary, AuthUser, PaginatedUsers, CreateVoucherPayload, ItemRecord, PaginatedItems, CategoryOption, CategoryRecord, PaginatedCategories, CategoryFilterParams, PurityStampOption, ItemFilterOptions, ItemFilterParams, StockItem, PaginatedStockItems, StockFilterParams, StockDropdownOptions, StockStatusRecord, PaginatedStockStatus, StockStatusFilterParams, MetalStockRecord, PaginatedMetalStock, MetalStockFilterParams, MetalStockFilterOptions, DailyBalanceRecord, PaginatedDailyBalance, DailyBalanceFilterParams, DailyBalanceFilterOptions, AccountLookupItem, CustomerRecord, PaginatedCustomers, CustomerFilterParams, DailyTransactionRecord, DailyTransactionTotals, PaginatedDailyTransactions, DailyTransactionFilterParams, DailyTransactionFilterOptions, SilverBullionRecord, PaginatedSilverBullion, SilverBullionFilterParams, SilverBullionFilterOptions, PurchaseRegisterRecord, PaginatedPurchaseRegister, PurchaseRegisterFilterParams, PurchaseRegisterFilterOptions, PurchaseRegisterSummary, SaleRegisterRecord, PaginatedSaleRegister, SaleRegisterFilterParams, SaleRegisterFilterOptions, SaleRegisterSummary, CustomerProfitFilterParams, CustomerProfitFilterOptions, PaginatedCustomerProfit, CustomerProfitSummary, CustomerProfitDetailedRecord, CustomerProfitVoucherRecord, AccountGroupItem, AgeWiseFilterOptions, AgeWiseFilterParams, PaginatedAgeWiseReport, AgeWiseLedgerResponse, KarigarRecord, KarigarFilterParams, PaginatedKarigars, KarigarIssueRecord, KarigarReceiveRecord, KarigarOutstandingRecord, KarigarIssueRecReport, KarigarLotReport, KarigarDiaStnBalance, KarigarDiaStnGroupBalance, KarigarDiaStnIssueRec } from '../types';
+import { Account, InventoryTag, DailyRates, DailySummary, AuthUser, PaginatedUsers, CreateVoucherPayload, ItemRecord, PaginatedItems, CategoryOption, CategoryRecord, PaginatedCategories, CategoryFilterParams, PurityStampOption, ItemFilterOptions, ItemFilterParams, StockItem, PaginatedStockItems, StockFilterParams, StockDropdownOptions, StockStatusRecord, StockListOption, PaginatedStockStatus, StockStatusFilterParams, MetalStockRecord, PaginatedMetalStock, MetalStockFilterParams, MetalStockFilterOptions, DailyBalanceRecord, PaginatedDailyBalance, DailyBalanceFilterParams, DailyBalanceFilterOptions, AccountLookupItem, CustomerRecord, PaginatedCustomers, CustomerFilterParams, DailyTransactionRecord, DailyTransactionTotals, PaginatedDailyTransactions, DailyTransactionFilterParams, DailyTransactionFilterOptions, SilverBullionRecord, PaginatedSilverBullion, SilverBullionFilterParams, SilverBullionFilterOptions, PurchaseRegisterRecord, PaginatedPurchaseRegister, PurchaseRegisterFilterParams, PurchaseRegisterFilterOptions, PurchaseRegisterSummary, SaleRegisterRecord, PaginatedSaleRegister, SaleRegisterFilterParams, SaleRegisterFilterOptions, SaleRegisterSummary, CustomerProfitFilterParams, CustomerProfitFilterOptions, PaginatedCustomerProfit, CustomerProfitSummary, CustomerProfitDetailedRecord, CustomerProfitVoucherRecord, AccountGroupItem, AgeWiseFilterOptions, AgeWiseFilterParams, PaginatedAgeWiseReport, AgeWiseLedgerResponse, KarigarRecord, KarigarFilterParams, PaginatedKarigars, KarigarIssueRecord, KarigarReceiveRecord, KarigarOutstandingRecord, KarigarIssueRecReport, KarigarLotReport, KarigarDiaStnBalance, KarigarDiaStnGroupBalance, KarigarDiaStnIssueRec } from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -1261,6 +1261,31 @@ export async function fetchStockStatusList(params: StockStatusFilterParams = {})
     throw new Error(err.message || err.detail || 'Failed to load stock records.');
   }
   return res.json();
+}
+
+/**
+ * Stock List options for the Item Master dropdown (Add & Edit).
+ * Loaded from the stock_status table via GET /api/stock-status/options.
+ * Pass includeId (the item's saved stock_id) so the saved value is always
+ * present in the list when editing.
+ */
+export async function fetchStockStatusOptions(includeId?: number | null): Promise<StockListOption[]> {
+  const qs = includeId ? `?include_id=${encodeURIComponent(String(includeId))}` : '';
+  const res = await fetch(`/api/stock-status/options${qs}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || err.detail || 'Failed to load Stock List.');
+  }
+  const data = await res.json();
+  return Array.isArray(data)
+    ? data.map((r: any) => ({
+        id: Number(r.id),
+        item_name: String(r.item_name ?? ''),
+        unit: r.unit ?? null,
+      }))
+    : [];
 }
 
 export async function fetchStockStatusView(id: number): Promise<StockStatusRecord> {

@@ -600,6 +600,7 @@ class Item {
         $r['id'] = (int)$r['id'];
         $r['category_id'] = isset($r['category_id']) ? (int)$r['category_id'] : 1;
         $r['default_stamp_id'] = isset($r['default_stamp_id']) ? (int)$r['default_stamp_id'] : 1;
+        $r['stock_id'] = !empty($r['stock_id']) ? (int)$r['stock_id'] : null;
         $r['minimum_stock'] = (int)($r['minimum_stock'] ?? 0);
         $r['return_valid_days'] = (int)($r['return_valid_days'] ?? 7);
         $r['exchange_valid_days'] = (int)($r['exchange_valid_days'] ?? 15);

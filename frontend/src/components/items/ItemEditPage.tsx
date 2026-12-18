@@ -23,9 +23,9 @@ import {
   fetchItemCategoriesApi,
   fetchItemPurityStampsApi,
   checkItemCodeDuplicateApi,
-  fetchStockStatusList,
+  fetchStockStatusOptions,
 } from '../../services/api';
-import { CategoryOption, PurityStampOption, StockStatusRecord } from '../../types';
+import { CategoryOption, PurityStampOption, StockListOption } from '../../types';
 import { StockListSelect } from './StockListSelect';
 
 interface ItemEditPageProps {
@@ -39,7 +39,8 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
   // Dropdown options loaded from existing MySQL tables
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [stamps, setStamps] = useState<PurityStampOption[]>([]);
-  const [stockOptions, setStockOptions] = useState<StockStatusRecord[]>([]);
+  const [stockOptions, setStockOptions] = useState<StockListOption[]>([]);
+  const [stockError, setStockError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Form Data State organized into 8 sections (A to H)
@@ -151,17 +152,29 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
     setIsLoading(true);
     setApiError(null);
 
-    Promise.all([
-      fetchItemByIdApi(recordId),
-      fetchItemCategoriesApi(),
-      fetchItemPurityStampsApi(),
-      fetchStockStatusList({ all_records: true, limit: 5000 }).catch(() => ({ data: [] })),
-    ])
-      .then(([item, cats, stmps, stockRes]) => {
+    setStockError(null);
+
+    // Load the item first so its saved stock_id can be passed to the options call,
+    // guaranteeing the saved Stock List value is always present in the dropdown.
+    fetchItemByIdApi(recordId)
+      .then(async (item) => {
+        const [cats, stmps, stockList] = await Promise.all([
+          fetchItemCategoriesApi(),
+          fetchItemPurityStampsApi(),
+          // A Stock List failure must not block the edit form
+          fetchStockStatusOptions(item.stock_id ? Number(item.stock_id) : null).catch((err: Error) => {
+            console.error('Error loading stock list:', err);
+            if (isMounted) setStockError(err.message || 'Failed to load Stock List.');
+            return [] as StockListOption[];
+          }),
+        ]);
+        return { item, cats, stmps, stockList };
+      })
+      .then(({ item, cats, stmps, stockList }) => {
         if (!isMounted) return;
         setCategories(cats);
         setStamps(stmps);
-        setStockOptions(Array.isArray((stockRes as any)?.data) ? (stockRes as any).data : []);
+        setStockOptions(stockList);
         setOriginalCode(item.code);
 
         setFormData({
@@ -725,6 +738,8 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
               <StockListSelect
                 value={formData.stock_id}
                 options={stockOptions}
+                loading={isLoading}
+                error={stockError}
                 onChange={(val) => handleChange('stock_id', val)}
               />
             </div>

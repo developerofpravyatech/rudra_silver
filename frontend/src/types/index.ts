@@ -411,6 +411,13 @@ export interface StockStatusRecord {
   created_at?: string;
 }
 
+/** Lightweight Stock List option used by the Item Master dropdown */
+export interface StockListOption {
+  id: number;
+  item_name: string;
+  unit: string | null;
+}
+
 export interface StockStatusTotals {
   total_pc: number;
   total_gross_weight: number;

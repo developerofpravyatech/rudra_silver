@@ -22,9 +22,9 @@ import {
   fetchItemCategoriesApi,
   fetchItemPurityStampsApi,
   checkItemCodeDuplicateApi,
-  fetchStockStatusList,
+  fetchStockStatusOptions,
 } from '../../services/api';
-import { CategoryOption, PurityStampOption, StockStatusRecord } from '../../types';
+import { CategoryOption, PurityStampOption, StockListOption } from '../../types';
 import { StockListSelect } from './StockListSelect';
 import { showSuccessAlert, showErrorAlert, showValidationAlert } from '../../utils/alert';
 
@@ -38,7 +38,8 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
   // Dropdown options loaded from existing MySQL tables
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [stamps, setStamps] = useState<PurityStampOption[]>([]);
-  const [stockOptions, setStockOptions] = useState<StockStatusRecord[]>([]);
+  const [stockOptions, setStockOptions] = useState<StockListOption[]>([]);
+  const [stockError, setStockError] = useState<string | null>(null);
   const [loadingDropdowns, setLoadingDropdowns] = useState<boolean>(true);
 
   // Form Data State organized into 8 sections (A to H)
@@ -147,13 +148,18 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
     Promise.all([
       fetchItemCategoriesApi(),
       fetchItemPurityStampsApi(),
-      fetchStockStatusList({ all_records: true, limit: 5000 }).catch(() => ({ data: [] })),
+      // Stock List from stock_status table; a failure here must not block the form
+      fetchStockStatusOptions().catch((err: Error) => {
+        console.error('Error loading stock list:', err);
+        if (isMounted) setStockError(err.message || 'Failed to load Stock List.');
+        return [] as StockListOption[];
+      }),
     ])
-      .then(([cats, stmps, stockRes]) => {
+      .then(([cats, stmps, stockList]) => {
         if (!isMounted) return;
         setCategories(cats);
         setStamps(stmps);
-        setStockOptions(Array.isArray((stockRes as any)?.data) ? (stockRes as any).data : []);
+        setStockOptions(stockList);
         if (cats.length > 0 && !formData.category_id) {
           setFormData((prev) => ({ ...prev, category_id: cats[0].id }));
         }
@@ -639,6 +645,8 @@ export const ItemAddPage: React.FC<ItemAddPageProps> = ({ onBackToList }) => {
               <StockListSelect
                 value={formData.stock_id}
                 options={stockOptions}
+                loading={loadingDropdowns}
+                error={stockError}
                 onChange={(val) => handleChange('stock_id', val)}
               />
             </div>

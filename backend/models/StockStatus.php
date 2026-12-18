@@ -460,6 +460,52 @@ class StockStatus {
     }
 
     /**
+     * Lightweight list of stock records for dropdowns (e.g. Item Master > Stock List).
+     * Returns only id, item_name and unit, ordered by name.
+     *
+     * Active-record filtering is applied only if the table actually has such a
+     * flag column (is_deleted / is_active), so it works with the current schema
+     * and keeps working if a flag is added later.
+     *
+     * $includeId always keeps one specific record in the result even if it is
+     * filtered out, so an Edit form can still display a previously saved value.
+     */
+    public static function getOptions(?int $includeId = null): array {
+        $db = Database::getConnection();
+        $columns = self::getStockStatusColumns();
+
+        $conditions = ["item_name IS NOT NULL", "TRIM(item_name) <> ''"];
+        if (in_array('is_deleted', $columns, true)) {
+            $conditions[] = 'COALESCE(is_deleted, 0) = 0';
+        }
+        if (in_array('is_active', $columns, true)) {
+            $conditions[] = 'COALESCE(is_active, 1) = 1';
+        }
+        $where = implode(' AND ', $conditions);
+
+        $params = [];
+        if ($includeId !== null && $includeId > 0) {
+            $where = "(({$where}) OR id = :include_id)";
+            $params[':include_id'] = $includeId;
+        }
+
+        $stmt = $db->prepare(
+            "SELECT id, item_name, unit FROM stock_status WHERE {$where} ORDER BY item_name ASC, id ASC"
+        );
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($rows as &$row) {
+            $row['id'] = (int)$row['id'];
+            $row['item_name'] = (string)$row['item_name'];
+            $row['unit'] = $row['unit'] !== null ? (string)$row['unit'] : null;
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
      * Fetch all matching records without pagination for exports (CSV, Excel, PDF)
      */
     public static function getAllMatching(

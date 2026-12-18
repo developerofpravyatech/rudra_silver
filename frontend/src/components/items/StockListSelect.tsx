@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
-import type { StockStatusRecord } from '../../types';
+import type { StockListOption } from '../../types';
 
 interface StockListSelectProps {
   value: number | null;
-  options: StockStatusRecord[];
+  options: StockListOption[];
   onChange: (stockId: number | null) => void;
   disabled?: boolean;
+  loading?: boolean;
+  error?: string | null;
 }
 
 export const StockListSelect: React.FC<StockListSelectProps> = ({
@@ -14,6 +16,8 @@ export const StockListSelect: React.FC<StockListSelectProps> = ({
   options,
   onChange,
   disabled = false,
+  loading = false,
+  error = null,
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -51,7 +55,11 @@ export const StockListSelect: React.FC<StockListSelectProps> = ({
         className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-slate-300 dark:border-white/10 bg-white dark:bg-white/5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 cursor-pointer text-left"
       >
         <span className="truncate font-medium">
-          {selected ? `${selected.item_name}${selected.unit ? ` (${selected.unit})` : ''}` : '-- Select Stock List --'}
+          {selected
+            ? `${selected.item_name}${selected.unit ? ` (${selected.unit})` : ''}`
+            : loading
+            ? 'Loading stock list...'
+            : '-- Select Stock List --'}
         </span>
         <div className="flex items-center gap-1 shrink-0 ml-1">
           {selected && !disabled && (
@@ -91,7 +99,11 @@ export const StockListSelect: React.FC<StockListSelectProps> = ({
             )}
           </div>
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.04]">
-            {filtered.length === 0 ? (
+            {loading ? (
+              <div className="p-3 text-center text-xs text-slate-400">Loading...</div>
+            ) : error ? (
+              <div className="p-3 text-center text-xs text-red-500">{error}</div>
+            ) : filtered.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-400">No Records Found</div>
             ) : (
               filtered.map((opt) => (

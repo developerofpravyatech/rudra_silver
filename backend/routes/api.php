@@ -166,6 +166,7 @@ function registerRoutes(Router $router): void {
     $router->put('/api/stock-status/update', [StockStatusController::class, 'update']);
     $router->delete('/api/stock-status/delete', [StockStatusController::class, 'delete']);
     $router->get('/api/stock-status/units', [StockStatusController::class, 'units']);
+    $router->get('/api/stock-status/options', [StockStatusController::class, 'options']);
     $router->get('/api/stock-status/export-all', [StockStatusController::class, 'exportAll']);
 
     // Also support /api/v1/stock-status aliases
@@ -175,6 +176,7 @@ function registerRoutes(Router $router): void {
     $router->put('/api/v1/stock-status/update', [StockStatusController::class, 'update']);
     $router->delete('/api/v1/stock-status/delete', [StockStatusController::class, 'delete']);
     $router->get('/api/v1/stock-status/units', [StockStatusController::class, 'units']);
+    $router->get('/api/v1/stock-status/options', [StockStatusController::class, 'options']);
     $router->get('/api/v1/stock-status/export-all', [StockStatusController::class, 'exportAll']);
 
     // -------------------------------------------------------------

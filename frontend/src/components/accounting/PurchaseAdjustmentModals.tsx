@@ -179,9 +179,11 @@ export const TransferBalanceModal: React.FC<{
   ledgerOptions: LedgerOpt[];
   accountBalances?: Record<number, { balance?: number | string; balance_type?: string }>;
   initial?: VoucherAdjustmentItem | null;
+  /** Optional: ledger pre-selected (by name) when there is no saved entry yet. */
+  defaultLedgerName?: string;
   onSave: (item: VoucherAdjustmentItem) => void;
   onCancel: () => void;
-}> = ({ isOpen, category, title, ledgerOptions, accountBalances, initial, onSave, onCancel }) => {
+}> = ({ isOpen, category, title, ledgerOptions, accountBalances, initial, defaultLedgerName, onSave, onCancel }) => {
   const [side, setSide] = useState<'DR' | 'CR'>('DR');
   const [accountId, setAccountId] = useState<number>(0);
   const [relatedName, setRelatedName] = useState('');
@@ -194,7 +196,10 @@ export const TransferBalanceModal: React.FC<{
   useEffect(() => {
     if (!isOpen) return;
     setSide(initial?.txn_side === 'CR' ? 'CR' : 'DR');
-    setAccountId(initial?.account_id || 0);
+    const defaultLedgerId = defaultLedgerName
+      ? ledgerOptions.find((l) => (l.ledger_name || '').trim().toLowerCase() === defaultLedgerName.trim().toLowerCase())?.id || 0
+      : 0;
+    setAccountId(initial?.account_id || defaultLedgerId);
     setRelatedName(initial?.related_account_name || '');
     setGoldWt(initial?.gold_weight || '0.000');
     setSilverWt(initial?.silver_weight || '0.000');
