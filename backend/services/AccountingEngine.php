@@ -17,9 +17,94 @@ class AccountingEngine {
      * $entries = [ ['ledger_id' => X, 'debit' => 0, 'credit' => Y, 'narration' => '...'], ... ]
      * Total debits MUST equal total credits.
      */
+    private static function usesJwerpSchema(PDO $db): bool {
+        static $cached = null;
+        if ($cached === null) {
+            $cols = $db->query('SHOW COLUMNS FROM voucher_entries')->fetchAll(PDO::FETCH_COLUMN);
+            $cached = in_array('entry_type', $cols, true) && in_array('fine_weight_dr', $cols, true);
+        }
+        return $cached;
+    }
+
     public static function post(int $voucherId, string $voucherType, string $postingDate, array $entries, string $narration = ''): void {
         self::validateEntries($entries);
         $db = Database::getConnection();
+
+        if (self::usesJwerpSchema($db)) {
+            self::reverse($voucherId);
+
+            $vInfo = $db->prepare('SELECT company_id, financial_year_id, voucher_number FROM vouchers WHERE id = ? LIMIT 1');
+            $vInfo->execute([$voucherId]);
+            $vRow = $vInfo->fetch(PDO::FETCH_ASSOC) ?: [];
+            $companyId = (int)($vRow['company_id'] ?? 1);
+            $fyId = (int)($vRow['financial_year_id'] ?? 1);
+            $vNumber = (string)($vRow['voucher_number'] ?? $voucherId);
+
+            $veStmt = $db->prepare(
+                'INSERT INTO voucher_entries (voucher_id, ledger_id, entry_type, debit_amount, credit_amount, fine_weight_dr, fine_weight_cr, line_narration)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $dtStmt = $db->prepare(
+                'INSERT INTO daily_transactions (company_id, financial_year_id, txn_date, voucher_id, voucher_type, voucher_number, ledger_id, particulars, debit_amount, credit_amount, payment_mode)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $cbStmt = $db->prepare(
+                'INSERT INTO cashbook_entries (company_id, financial_year_id, entry_date, voucher_id, voucher_number, voucher_type, book_type, ledger_id, particulars, receipt_amount, payment_amount, narration)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $lStmt = $db->prepare('SELECT id, name, party_type FROM ledgers WHERE id = ? LIMIT 1');
+            $balUpd = $db->prepare('UPDATE ledgers SET current_balance = current_balance + ? WHERE id = ?');
+
+            $cashDr = 0.0; $cashCr = 0.0; $bankDr = 0.0; $bankCr = 0.0;
+            foreach ($entries as $entry) {
+                $lid = (int)$entry['ledger_id'];
+                $dr = round((float)($entry['debit'] ?? 0), 2);
+                $cr = round((float)($entry['credit'] ?? 0), 2);
+                $fg = round((float)($entry['fine_gold'] ?? 0), 3);
+                $fs = round((float)($entry['fine_silver'] ?? 0), 3);
+                $fineDr = ($fg + $fs) > 0 ? round($fg + $fs, 3) : 0.0;
+                $fineCr = ($fg + $fs) < 0 ? round(abs($fg + $fs), 3) : 0.0;
+                $etype = $dr > 0 ? 'DR' : 'CR';
+                $lineNarr = $entry['narration'] ?? $narration;
+
+                $lStmt->execute([$lid]);
+                $ledger = $lStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$ledger) {
+                    throw new Exception("Ledger ID {$lid} not found.");
+                }
+
+                $veStmt->execute([$voucherId, $lid, $etype, $dr, $cr, $fineDr, $fineCr, $lineNarr]);
+                $balUpd->execute([round($dr - $cr, 2), $lid]);
+
+                $particulars = mb_substr($ledger['name'] . ($lineNarr ? ' - ' . $lineNarr : ''), 0, 200);
+                $dtStmt->execute([$companyId, $fyId, $postingDate, $voucherId, $voucherType, $vNumber, $lid, $particulars, $dr, $cr, null]);
+
+                if ($ledger['party_type'] === 'CASH') {
+                    $cbStmt->execute([$companyId, $fyId, $postingDate, $voucherId, $vNumber, $voucherType, 'CASH', $lid, $particulars, $dr, $cr, $lineNarr]);
+                    $cashDr += $dr;
+                    $cashCr += $cr;
+                } elseif ($ledger['party_type'] === 'BANK') {
+                    $cbStmt->execute([$companyId, $fyId, $postingDate, $voucherId, $vNumber, $voucherType, 'BANK', $lid, $particulars, $dr, $cr, $lineNarr]);
+                    $bankDr += $dr;
+                    $bankCr += $cr;
+                }
+            }
+
+            if ($cashDr > 0 || $cashCr > 0 || $bankDr > 0 || $bankCr > 0) {
+                $db->prepare(
+                    'INSERT INTO daily_balances (company_id, balance_date, opening_cash, cash_receipts, cash_payments, closing_cash, opening_bank, bank_receipts, bank_payments, closing_bank)
+                     VALUES (?, ?, 0, ?, ?, ?, 0, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE
+                       cash_receipts = cash_receipts + VALUES(cash_receipts),
+                       cash_payments = cash_payments + VALUES(cash_payments),
+                       closing_cash = opening_cash + cash_receipts - cash_payments,
+                       bank_receipts = bank_receipts + VALUES(bank_receipts),
+                       bank_payments = bank_payments + VALUES(bank_payments),
+                       closing_bank = opening_bank + bank_receipts - bank_payments'
+                )->execute([$companyId, $postingDate, $cashDr, $cashCr, $cashDr - $cashCr, $bankDr, $bankCr, $bankDr - $bankCr]);
+            }
+            return;
+        }
 
         // Delete any existing postings for this voucher (for edit/update scenario)
         $db->prepare("DELETE FROM ledger_postings WHERE voucher_id = :vid")->execute(['vid' => $voucherId]);
@@ -63,6 +148,46 @@ class AccountingEngine {
      */
     public static function reverse(int $voucherId): void {
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $vStmt = $db->prepare('SELECT company_id, voucher_date FROM vouchers WHERE id = ? LIMIT 1');
+            $vStmt->execute([$voucherId]);
+            $vRow = $vStmt->fetch(PDO::FETCH_ASSOC);
+
+            $oldEntries = $db->prepare('SELECT ledger_id, debit_amount, credit_amount FROM voucher_entries WHERE voucher_id = ?');
+            $oldEntries->execute([$voucherId]);
+            $balUpd = $db->prepare('UPDATE ledgers SET current_balance = current_balance - ? WHERE id = ?');
+            foreach ($oldEntries->fetchAll(PDO::FETCH_ASSOC) as $e) {
+                $delta = round((float)$e['debit_amount'] - (float)$e['credit_amount'], 2);
+                $balUpd->execute([$delta, (int)$e['ledger_id']]);
+            }
+
+            if ($vRow) {
+                $cbStmt = $db->prepare('SELECT book_type, COALESCE(SUM(receipt_amount),0) AS dr, COALESCE(SUM(payment_amount),0) AS cr FROM cashbook_entries WHERE voucher_id = ? GROUP BY book_type');
+                $cbStmt->execute([$voucherId]);
+                $cashDr = 0.0; $cashCr = 0.0; $bankDr = 0.0; $bankCr = 0.0;
+                foreach ($cbStmt->fetchAll(PDO::FETCH_ASSOC) as $cb) {
+                    if ($cb['book_type'] === 'CASH') { $cashDr = (float)$cb['dr']; $cashCr = (float)$cb['cr']; }
+                    if ($cb['book_type'] === 'BANK') { $bankDr = (float)$cb['dr']; $bankCr = (float)$cb['cr']; }
+                }
+                if ($cashDr > 0 || $cashCr > 0 || $bankDr > 0 || $bankCr > 0) {
+                    $db->prepare(
+                        'UPDATE daily_balances SET
+                           cash_receipts = GREATEST(0, cash_receipts - ?),
+                           cash_payments = GREATEST(0, cash_payments - ?),
+                           closing_cash = opening_cash + GREATEST(0, cash_receipts - ?) - GREATEST(0, cash_payments - ?),
+                           bank_receipts = GREATEST(0, bank_receipts - ?),
+                           bank_payments = GREATEST(0, bank_payments - ?),
+                           closing_bank = opening_bank + GREATEST(0, bank_receipts - ?) - GREATEST(0, bank_payments - ?)
+                         WHERE company_id = ? AND balance_date = ?'
+                    )->execute([$cashDr, $cashCr, $cashDr, $cashCr, $bankDr, $bankCr, $bankDr, $bankCr, (int)$vRow['company_id'], $vRow['voucher_date']]);
+                }
+            }
+
+            $db->prepare('DELETE FROM cashbook_entries WHERE voucher_id = ?')->execute([$voucherId]);
+            $db->prepare('DELETE FROM daily_transactions WHERE voucher_id = ?')->execute([$voucherId]);
+            $db->prepare('DELETE FROM voucher_entries WHERE voucher_id = ?')->execute([$voucherId]);
+            return;
+        }
         $db->prepare("DELETE FROM ledger_postings WHERE voucher_id = :vid")->execute(['vid' => $voucherId]);
         $db->prepare("DELETE FROM voucher_entries WHERE voucher_id = :vid")->execute(['vid' => $voucherId]);
     }

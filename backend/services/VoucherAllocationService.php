@@ -24,10 +24,19 @@ class VoucherAllocationService {
             $names[] = trim($row['name']);
         }
 
-        $l = $db->prepare("SELECT ledger_name FROM ledgers WHERE account_ref_id = :id LIMIT 1");
-        $l->execute(['id' => $accountId]);
-        if ($lname = $l->fetchColumn()) {
-            $names[] = trim($lname);
+        $lCols = $db->query('SHOW COLUMNS FROM ledgers')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array('name', $lCols, true)) {
+            $l = $db->prepare("SELECT name FROM ledgers WHERE id = :id LIMIT 1");
+            $l->execute(['id' => $accountId]);
+            if ($lname = $l->fetchColumn()) {
+                $names[] = trim($lname);
+            }
+        } else {
+            $l = $db->prepare("SELECT ledger_name FROM ledgers WHERE account_ref_id = :id LIMIT 1");
+            $l->execute(['id' => $accountId]);
+            if ($lname = $l->fetchColumn()) {
+                $names[] = trim($lname);
+            }
         }
 
         return array_values(array_unique(array_filter($names)));
@@ -62,23 +71,42 @@ class VoucherAllocationService {
                 $invoices = array_merge($invoices, $stmt->fetchAll(PDO::FETCH_ASSOC));
             }
 
-            // 2. From vouchers (POS SALE)
-            $vStmt = $db->prepare("
-                SELECT 'VOUCHER' AS invoice_source, id AS invoice_id,
-                       CONCAT(COALESCE(series,'GST'), '/', voucher_no) AS voucher_no,
-                       voucher_date, '' AS party_name, COALESCE(narration, 'POS Sale') AS particulars,
-                       net_amount AS total_amount, paid_amount, outstanding_amount, payment_status
-                FROM vouchers
-                WHERE voucher_type = 'SALE'
-                  AND deleted_at IS NULL
-                  AND status != 'CANCELLED'
-                  AND account_id = :aid
-                  AND payment_status IN ('UNPAID','PARTIAL')
-                  AND outstanding_amount > 0
-                ORDER BY voucher_date ASC, id ASC
-            ");
-            $vStmt->execute(['aid' => $accountId]);
-            $invoices = array_merge($invoices, $vStmt->fetchAll(PDO::FETCH_ASSOC));
+            // 2. From vouchers (POS SALE) or JWERP sales
+            $vCols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+            if (in_array('deleted_at', $vCols, true) && in_array('account_id', $vCols, true)) {
+                $vStmt = $db->prepare("
+                    SELECT 'VOUCHER' AS invoice_source, id AS invoice_id,
+                           CONCAT(COALESCE(series,'GST'), '/', voucher_no) AS voucher_no,
+                           voucher_date, '' AS party_name, COALESCE(narration, 'POS Sale') AS particulars,
+                           net_amount AS total_amount, paid_amount, outstanding_amount, payment_status
+                    FROM vouchers
+                    WHERE voucher_type = 'SALE'
+                      AND deleted_at IS NULL
+                      AND status != 'CANCELLED'
+                      AND account_id = :aid
+                      AND payment_status IN ('UNPAID','PARTIAL')
+                      AND outstanding_amount > 0
+                    ORDER BY voucher_date ASC, id ASC
+                ");
+                $vStmt->execute(['aid' => $accountId]);
+                $invoices = array_merge($invoices, $vStmt->fetchAll(PDO::FETCH_ASSOC));
+            } else {
+                $sStmt = $db->prepare("
+                    SELECT 'SALE' AS invoice_source, s.id AS invoice_id,
+                           s.invoice_number AS voucher_no, s.invoice_date AS voucher_date,
+                           c.name AS party_name, COALESCE(s.narration, 'Sale') AS particulars,
+                           s.total_amount, s.received_amount AS paid_amount, s.balance_amount AS outstanding_amount,
+                           CASE WHEN s.balance_amount <= 0 THEN 'PAID' WHEN s.received_amount > 0 THEN 'PARTIAL' ELSE 'UNPAID' END AS payment_status
+                    FROM sales s
+                    JOIN customers c ON c.id = s.customer_id
+                    WHERE s.deleted_at IS NULL AND s.status = 'POSTED'
+                      AND s.balance_amount > 0
+                      AND (c.ledger_id = :lid OR s.customer_id = :cid)
+                    ORDER BY s.invoice_date ASC, s.id ASC
+                ");
+                $sStmt->execute(['lid' => $accountId, 'cid' => $accountId]);
+                $invoices = array_merge($invoices, $sStmt->fetchAll(PDO::FETCH_ASSOC));
+            }
         } elseif ($voucherType === 'PAYMENT') {
             // 1. From purchase_register
             if (!empty($partyNames)) {
@@ -100,23 +128,42 @@ class VoucherAllocationService {
                 $invoices = array_merge($invoices, $stmt->fetchAll(PDO::FETCH_ASSOC));
             }
 
-            // 2. From vouchers (PURCHASE)
-            $vStmt = $db->prepare("
-                SELECT 'VOUCHER' AS invoice_source, id AS invoice_id,
-                       CONCAT(COALESCE(series,'PUR'), '/', voucher_no) AS voucher_no,
-                       voucher_date, '' AS party_name, COALESCE(narration, 'Purchase') AS particulars,
-                       net_amount AS total_amount, paid_amount, outstanding_amount, payment_status
-                FROM vouchers
-                WHERE voucher_type = 'PURCHASE'
-                  AND deleted_at IS NULL
-                  AND status != 'CANCELLED'
-                  AND account_id = :aid
-                  AND payment_status IN ('UNPAID','PARTIAL')
-                  AND outstanding_amount > 0
-                ORDER BY voucher_date ASC, id ASC
-            ");
-            $vStmt->execute(['aid' => $accountId]);
-            $invoices = array_merge($invoices, $vStmt->fetchAll(PDO::FETCH_ASSOC));
+            // 2. From vouchers (PURCHASE) or JWERP purchases
+            $vCols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+            if (in_array('deleted_at', $vCols, true) && in_array('account_id', $vCols, true)) {
+                $vStmt = $db->prepare("
+                    SELECT 'VOUCHER' AS invoice_source, id AS invoice_id,
+                           CONCAT(COALESCE(series,'PUR'), '/', voucher_no) AS voucher_no,
+                           voucher_date, '' AS party_name, COALESCE(narration, 'Purchase') AS particulars,
+                           net_amount AS total_amount, paid_amount, outstanding_amount, payment_status
+                    FROM vouchers
+                    WHERE voucher_type = 'PURCHASE'
+                      AND deleted_at IS NULL
+                      AND status != 'CANCELLED'
+                      AND account_id = :aid
+                      AND payment_status IN ('UNPAID','PARTIAL')
+                      AND outstanding_amount > 0
+                    ORDER BY voucher_date ASC, id ASC
+                ");
+                $vStmt->execute(['aid' => $accountId]);
+                $invoices = array_merge($invoices, $vStmt->fetchAll(PDO::FETCH_ASSOC));
+            } else {
+                $pStmt = $db->prepare("
+                    SELECT 'PURCHASE' AS invoice_source, p.id AS invoice_id,
+                           p.invoice_number AS voucher_no, p.purchase_date AS voucher_date,
+                           sup.name AS party_name, COALESCE(p.narration, 'Purchase') AS particulars,
+                           p.total_amount, p.paid_amount, p.balance_amount AS outstanding_amount,
+                           CASE WHEN p.balance_amount <= 0 THEN 'PAID' WHEN p.paid_amount > 0 THEN 'PARTIAL' ELSE 'UNPAID' END AS payment_status
+                    FROM purchases p
+                    JOIN suppliers sup ON sup.id = p.supplier_id
+                    WHERE p.deleted_at IS NULL AND p.status = 'POSTED'
+                      AND p.balance_amount > 0
+                      AND (sup.ledger_id = :lid OR p.supplier_id = :sid)
+                    ORDER BY p.purchase_date ASC, p.id ASC
+                ");
+                $pStmt->execute(['lid' => $accountId, 'sid' => $accountId]);
+                $invoices = array_merge($invoices, $pStmt->fetchAll(PDO::FETCH_ASSOC));
+            }
         }
 
         return $invoices;
@@ -221,6 +268,11 @@ class VoucherAllocationService {
      */
     public static function reverseAllocations(int $voucherId): void {
         $db = Database::getConnection();
+        $cols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('unallocated_amount', $cols, true)) {
+            $db->prepare("DELETE FROM voucher_allocations WHERE voucher_id = :vid")->execute(['vid' => $voucherId]);
+            return;
+        }
         $stmt = $db->prepare("SELECT DISTINCT invoice_source, invoice_id FROM voucher_allocations WHERE voucher_id = :vid");
         $stmt->execute(['vid' => $voucherId]);
         $affected = $stmt->fetchAll(PDO::FETCH_ASSOC);

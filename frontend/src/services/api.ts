@@ -1740,10 +1740,12 @@ export async function createCustomerApi(data: Partial<CustomerRecord>): Promise<
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    if (err.validation_errors) {
-      const messages = Object.values(err.validation_errors).join(', ');
+    // CustomerController.php returns field errors as `errors`
+    const fieldErrors = err.validation_errors || err.errors;
+    if (fieldErrors && typeof fieldErrors === 'object') {
+      const messages = Object.values(fieldErrors).join(', ');
       const error: any = new Error(messages || 'Validation failed');
-      error.validation_errors = err.validation_errors;
+      error.validation_errors = fieldErrors;
       throw error;
     }
     throw new Error(err.message || err.detail || err.error || 'Failed to create customer.');
@@ -1762,10 +1764,12 @@ export async function updateCustomerApi(id: number, data: Partial<CustomerRecord
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    if (err.validation_errors) {
-      const messages = Object.values(err.validation_errors).join(', ');
+    // CustomerController.php returns field errors as `errors`
+    const fieldErrors = err.validation_errors || err.errors;
+    if (fieldErrors && typeof fieldErrors === 'object') {
+      const messages = Object.values(fieldErrors).join(', ');
       const error: any = new Error(messages || 'Validation failed');
-      error.validation_errors = err.validation_errors;
+      error.validation_errors = fieldErrors;
       throw error;
     }
     throw new Error(err.message || err.detail || err.error || `Failed to update customer #${id}.`);

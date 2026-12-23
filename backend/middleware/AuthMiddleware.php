@@ -48,18 +48,11 @@ class AuthMiddleware {
         }
 
         $userId = (int)$payload['sub'];
-        $db = Database::getConnection();
-        $stmt = $db->prepare('SELECT id, name, mobile, role, is_active, created_at FROM users WHERE id = :id LIMIT 1');
-        $stmt->execute(['id' => $userId]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        $user = \Models\User::findById($userId);
 
         if (!$user || !(bool)$user['is_active']) {
             Response::error('Could not validate credentials', 401);
         }
-
-        // Standardize types
-        $user['id'] = (int)$user['id'];
-        $user['is_active'] = (bool)$user['is_active'];
 
         return $user;
     }

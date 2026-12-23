@@ -653,6 +653,9 @@ export interface CustomerRecord {
   JewKnow?: string | null;
   Education?: string | null;
   Potential: number | string;
+  OpeningBalance?: string | number;
+  OpeningBalanceType?: 'DR' | 'CR';
+  OpeningBalanceDate?: string | null;
   PANNo?: string | null;
   Aadhaar?: string | null;
   GSTNo?: string | null;

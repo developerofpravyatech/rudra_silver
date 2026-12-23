@@ -64,14 +64,6 @@ class ItemController {
         try {
             $body = Validator::getJsonBody();
 
-            if (empty($body['name']) || trim($body['name']) === '') {
-                Response::error('Item Name is required.', 422, ['errors' => ['name' => 'Item Name is required.']]);
-            }
-
-            if (empty($body['code']) || trim($body['code']) === '') {
-                Response::error('Item Code is required.', 422, ['errors' => ['code' => 'Item Code is required.']]);
-            }
-
             $item = Item::create($body);
             Response::json($item, 201);
         } catch (Exception $e) {

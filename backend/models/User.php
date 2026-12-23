@@ -5,16 +5,36 @@ use Config\Database;
 use PDO;
 
 class User {
+    private static function normalizeRow(?array $row, bool $includePassword = false): ?array {
+        if (!$row) {
+            return null;
+        }
+        $row['id'] = (int)$row['id'];
+        $row['is_active'] = (bool)$row['is_active'];
+        if (!isset($row['name']) && isset($row['full_name'])) {
+            $row['name'] = $row['full_name'];
+        }
+        if (!isset($row['mobile']) && isset($row['phone'])) {
+            $row['mobile'] = $row['phone'];
+        }
+        if (!isset($row['role'])) {
+            $row['role'] = ((int)($row['role_id'] ?? 0) === 1) ? 'OWNER' : 'STAFF';
+        }
+        if ($includePassword && !isset($row['hashed_password']) && isset($row['password_hash'])) {
+            $row['hashed_password'] = $row['password_hash'];
+        }
+        if (!$includePassword) {
+            unset($row['password_hash'], $row['hashed_password']);
+        }
+        return $row;
+    }
+
     public static function findById(int $id): ?array {
         $db = Database::getConnection();
-        $stmt = $db->prepare('SELECT id, name, mobile, email, role, is_active, created_at FROM users WHERE id = :id LIMIT 1');
+        $stmt = $db->prepare('SELECT * FROM users WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row) {
-            $row['id'] = (int)$row['id'];
-            $row['is_active'] = (bool)$row['is_active'];
-        }
-        return $row ?: null;
+        return self::normalizeRow($row ?: null, false);
     }
 
     public static function findByEmail(string $email): ?array {
@@ -22,22 +42,14 @@ class User {
         $stmt = $db->prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
         $stmt->execute(['email' => trim($email)]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row) {
-            $row['id'] = (int)$row['id'];
-            $row['is_active'] = (bool)$row['is_active'];
-        }
-        return $row ?: null;
+        return self::normalizeRow($row ?: null, true);
     }
     public static function findByMobile(string $mobile): ?array {
         $db = Database::getConnection();
-        $stmt = $db->prepare('SELECT * FROM users WHERE mobile = :mobile LIMIT 1');
+        $stmt = $db->prepare('SELECT * FROM users WHERE phone = :mobile LIMIT 1');
         $stmt->execute(['mobile' => $mobile]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row) {
-            $row['id'] = (int)$row['id'];
-            $row['is_active'] = (bool)$row['is_active'];
-        }
-        return $row ?: null;
+        return self::normalizeRow($row ?: null, true);
     }
 
     public static function countAll(): int {
@@ -48,17 +60,36 @@ class User {
 
     public static function create(string $name, ?string $mobile, string $hashedPassword, string $role = 'STAFF', ?string $email = null): array {
         $db = Database::getConnection();
-        $stmt = $db->prepare('
-            INSERT INTO users (name, mobile, email, hashed_password, role, is_active, created_at)
-            VALUES (:name, :mobile, :email, :hashed_password, :role, 1, NOW())
-        ');
-        $stmt->execute([
-            'name'            => $name,
-            'mobile'          => $mobile ?: null,
-            'email'           => $email ? strtolower(trim($email)) : null,
-            'hashed_password' => $hashedPassword,
-            'role'            => $role,
-        ]);
+        $cols = $db->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array('full_name', $cols, true) && in_array('password_hash', $cols, true)) {
+            $baseUser = preg_replace('/[^a-z0-9._-]/i', '', strtolower($email ? explode('@', $email)[0] : $name));
+            $username = ($baseUser ?: 'user') . '_' . substr(bin2hex(random_bytes(2)), 0, 4);
+            $roleId = strtoupper($role) === 'OWNER' ? 1 : 2;
+            $stmt = $db->prepare('
+                INSERT INTO users (username, full_name, email, phone, password_hash, role_id, company_id, branch_id, is_active, created_at, updated_at)
+                VALUES (:username, :full_name, :email, :phone, :password_hash, :role_id, 1, 1, 1, NOW(), NOW())
+            ');
+            $stmt->execute([
+                'username'      => $username,
+                'full_name'     => $name,
+                'email'         => $email ? strtolower(trim($email)) : null,
+                'phone'         => $mobile ?: null,
+                'password_hash' => $hashedPassword,
+                'role_id'       => $roleId,
+            ]);
+        } else {
+            $stmt = $db->prepare('
+                INSERT INTO users (name, mobile, email, hashed_password, role, is_active, created_at)
+                VALUES (:name, :mobile, :email, :hashed_password, :role, 1, NOW())
+            ');
+            $stmt->execute([
+                'name'            => $name,
+                'mobile'          => $mobile ?: null,
+                'email'           => $email ? strtolower(trim($email)) : null,
+                'hashed_password' => $hashedPassword,
+                'role'            => $role,
+            ]);
+        }
         $id = (int)$db->lastInsertId();
         return self::findById($id);
     }

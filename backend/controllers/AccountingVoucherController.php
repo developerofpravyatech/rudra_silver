@@ -10,23 +10,108 @@ use PDO;
 
 class AccountingVoucherController {
 
+    private static function usesJwerpSchema(PDO $db): bool {
+        static $cached = null;
+        if ($cached === null) {
+            $cols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+            $cached = in_array('voucher_number', $cols, true) && !in_array('deleted_at', $cols, true);
+        }
+        return $cached;
+    }
+
+    private static function toDbVoucherType(string $type, PDO $db): string {
+        $t = strtoupper(trim($type));
+        if ($t === 'SALE' && self::usesJwerpSchema($db)) return 'SALES';
+        return $t;
+    }
+
+    private static function toUiVoucherType(string $type): string {
+        $t = strtoupper(trim($type));
+        return $t === 'SALES' ? 'SALE' : $t;
+    }
+
     private static function defaultSeriesForType(string $voucherType): string {
         return match (strtoupper($voucherType)) {
-            'SALE'     => 'SAL',
-            'PURCHASE' => 'PURCHASE M',
-            'RECEIPT'  => 'REC',
-            'PAYMENT'  => 'PAY',
-            'CONTRA'   => 'CON',
-            'JOURNAL'  => 'JNL',
-            default    => substr(strtoupper($voucherType), 0, 3) ?: 'VCH',
+            'SALE', 'SALES' => 'SAL',
+            'PURCHASE'      => 'PURCHASE M',
+            'RECEIPT'       => 'REC',
+            'PAYMENT'       => 'PAY',
+            'CONTRA'        => 'CON',
+            'JOURNAL'       => 'JNL',
+            default         => substr(strtoupper($voucherType), 0, 3) ?: 'VCH',
         };
     }
 
     /**
-     * List all accounting vouchers (RECEIPT, PAYMENT, CONTRA, JOURNAL, PURCHASE).
+     * List all accounting vouchers (SALE/SALES, RECEIPT, PAYMENT, CONTRA, JOURNAL, PURCHASE).
      */
     public static function list(): void {
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $where = ["v.voucher_type IN ('SALES','RECEIPT','PAYMENT','CONTRA','JOURNAL','PURCHASE')"];
+            $params = [];
+
+            if (!empty($_GET['voucher_type'])) {
+                $where[] = 'v.voucher_type = :vtype';
+                $params['vtype'] = self::toDbVoucherType((string)$_GET['voucher_type'], $db);
+            }
+            if (!empty($_GET['from'])) {
+                $where[] = 'v.voucher_date >= :from';
+                $params['from'] = $_GET['from'];
+            }
+            if (!empty($_GET['to'])) {
+                $where[] = 'v.voucher_date <= :to';
+                $params['to'] = $_GET['to'];
+            }
+            if (!empty($_GET['search'])) {
+                $where[] = "(v.narration LIKE :search1 OR v.voucher_number LIKE :search2 OR v.reference_no LIKE :search3 OR EXISTS (SELECT 1 FROM voucher_entries ve2 JOIN ledgers l2 ON l2.id = ve2.ledger_id WHERE ve2.voucher_id = v.id AND l2.name LIKE :search4))";
+                $q = '%' . $_GET['search'] . '%';
+                $params['search1'] = $q;
+                $params['search2'] = $q;
+                $params['search3'] = $q;
+                $params['search4'] = $q;
+            }
+
+            $page = max(1, (int)($_GET['page'] ?? 1));
+            $limit = max(1, min(100, (int)($_GET['limit'] ?? 20)));
+            $offset = ($page - 1) * $limit;
+            $whereStr = implode(' AND ', $where);
+
+            $countStmt = $db->prepare("SELECT COUNT(*) FROM vouchers v WHERE $whereStr");
+            $countStmt->execute($params);
+            $total = (int)$countStmt->fetchColumn();
+
+            $stmt = $db->prepare("
+                SELECT v.*,
+                       v.voucher_number AS voucher_no,
+                       v.total_debit AS net_amount,
+                       v.total_debit AS gross_amount,
+                       COALESCE(pm.code, 'CASH') AS payment_mode,
+                       (SELECT l.name FROM voucher_entries ve JOIN ledgers l ON l.id = ve.ledger_id
+                        WHERE ve.voucher_id = v.id ORDER BY (l.party_type IN ('CUSTOMER','SUPPLIER','KARIGAR')) DESC, ve.id ASC LIMIT 1) AS account_name,
+                       (SELECT l.name FROM voucher_entries ve JOIN ledgers l ON l.id = ve.ledger_id
+                        WHERE ve.voucher_id = v.id ORDER BY (l.party_type IN ('CUSTOMER','SUPPLIER','KARIGAR')) DESC, ve.id ASC LIMIT 1 OFFSET 1) AS second_account_name
+                FROM vouchers v
+                LEFT JOIN payment_modes pm ON pm.id = v.payment_mode_id
+                WHERE $whereStr
+                ORDER BY v.voucher_date DESC, v.id DESC
+                LIMIT :limit OFFSET :offset
+            ");
+            foreach ($params as $k => $v2) $stmt->bindValue(':' . $k, $v2);
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rows as &$r) {
+                $r['voucher_type'] = self::toUiVoucherType((string)$r['voucher_type']);
+                $r['series'] = $r['reference_no'] ? preg_replace('/[-\\/]?[0-9]+$/', '', (string)$r['reference_no']) : self::defaultSeriesForType($r['voucher_type']);
+                if (preg_match('/(\d+)$/', (string)$r['voucher_number'], $m)) {
+                    $r['voucher_no'] = (int)$m[1];
+                }
+            }
+            echo json_encode(['success' => true, 'data' => $rows, 'total' => $total, 'page' => $page, 'limit' => $limit]);
+            return;
+        }
         $where = ["v.voucher_type IN ('SALE','RECEIPT','PAYMENT','CONTRA','JOURNAL','PURCHASE')", "v.deleted_at IS NULL"];
         $params = [];
 
@@ -83,6 +168,118 @@ class AccountingVoucherController {
         if (!$id) { http_response_code(400); echo json_encode(['success' => false, 'message' => 'ID required']); return; }
 
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $stmt = $db->prepare("
+                SELECT v.*,
+                       v.total_debit AS net_amount,
+                       v.total_debit AS gross_amount,
+                       COALESCE(pm.code, 'CASH') AS payment_mode,
+                       b.name AS branch_name, b.phone AS branch_phone, b.address AS branch_address, b.city AS branch_city
+                FROM vouchers v
+                LEFT JOIN payment_modes pm ON pm.id = v.payment_mode_id
+                LEFT JOIN branches b ON b.id = v.branch_id
+                WHERE v.id = :id
+            ");
+            $stmt->execute(['id' => $id]);
+            $voucher = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$voucher) { http_response_code(404); echo json_encode(['success' => false, 'message' => 'Not found']); return; }
+
+            $dbType = (string)$voucher['voucher_type'];
+            $voucher['voucher_type'] = self::toUiVoucherType($dbType);
+            $voucher['series'] = self::defaultSeriesForType($voucher['voucher_type']);
+            $voucher['voucher_no'] = preg_match('/(\d+)$/', (string)$voucher['voucher_number'], $m) ? (int)$m[1] : $id;
+
+            $entries = $db->prepare("
+                SELECT ve.*, l.name AS ledger_name, l.code AS ledger_code, l.id AS account_ref_id, l.party_type, ag.name AS group_name
+                FROM voucher_entries ve
+                JOIN ledgers l ON l.id = ve.ledger_id
+                LEFT JOIN account_groups ag ON ag.id = l.account_group_id
+                WHERE ve.voucher_id = :id
+                ORDER BY ve.id ASC
+            ");
+            $entries->execute(['id' => $id]);
+            $entryRows = $entries->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($entryRows as &$er) {
+                $er['narration'] = $er['line_narration'] ?? '';
+                $er['sub_account'] = '';
+            }
+            $voucher['entries'] = $entryRows;
+
+            // Derive primary party account & name
+            foreach ($entryRows as $er) {
+                if (in_array($er['party_type'] ?? '', ['CUSTOMER', 'SUPPLIER', 'KARIGAR'], true)) {
+                    $voucher['account_name'] = $er['ledger_name'];
+                    $voucher['account_id'] = (int)$er['ledger_id'];
+                    break;
+                }
+            }
+            if (empty($voucher['account_name']) && !empty($entryRows[0])) {
+                $voucher['account_name'] = $entryRows[0]['ledger_name'];
+                $voucher['account_id'] = (int)$entryRows[0]['ledger_id'];
+            }
+
+            $viStmt = $db->prepare("
+                SELECT vi.*, i.item_name AS item_name, m.name AS category_metal_type
+                FROM voucher_items vi
+                LEFT JOIN items i ON i.id = vi.item_id
+                LEFT JOIN metals m ON m.id = i.metal_id
+                WHERE vi.voucher_id = :id
+                ORDER BY vi.id ASC
+            ");
+            $viStmt->execute(['id' => $id]);
+            $allItems = $viStmt->fetchAll(PDO::FETCH_ASSOC);
+            $voucher['items'] = array_values(array_filter($allItems, fn($r) => ($r['entry_kind'] ?? 'ITEM') === 'ITEM'));
+            $voucher['material_entries'] = array_values(array_filter($allItems, fn($r) => in_array($r['entry_kind'] ?? '', ['METAL_RECEIPT', 'METAL_PAYMENT'], true)));
+
+            // If linked to sales/purchases and voucher_items is empty, hydrate from sale_items / purchase_items
+            if (empty($voucher['items']) && !empty($voucher['reference_id'])) {
+                if ($voucher['reference_type'] === 'SALE') {
+                    $siStmt = $db->prepare("SELECT id, item_id, item_name, line_type AS item_type, qty AS pieces, gross_weight, less_weight, net_weight, purity_percent AS purity_touch, wastage_percent, fine_weight, rate AS metal_rate_per_gram, labour_charges AS labour_rate, labour_on, other_charges AS other_amount, line_total AS total_item_amount, remarks FROM sale_items WHERE sale_id = ? ORDER BY id ASC");
+                    $siStmt->execute([(int)$voucher['reference_id']]);
+                    $voucher['items'] = $siStmt->fetchAll(PDO::FETCH_ASSOC);
+                } elseif ($voucher['reference_type'] === 'PURCHASE') {
+                    $piStmt = $db->prepare("SELECT id, item_id, item_name, line_type AS item_type, qty AS pieces, gross_weight, less_weight, net_weight, purity_percent AS purity_touch, wastage_percent, fine_weight, rate AS metal_rate_per_gram, labour_charges AS labour_rate, labour_on, other_charges AS other_amount, line_total AS total_item_amount, remarks FROM purchase_items WHERE purchase_id = ? ORDER BY id ASC");
+                    $piStmt->execute([(int)$voucher['reference_id']]);
+                    $voucher['items'] = $piStmt->fetchAll(PDO::FETCH_ASSOC);
+                }
+            }
+
+            $psStmt = $db->prepare("
+                SELECT ps.*, l.name AS ledger_name, l.code AS ledger_code
+                FROM payment_splits ps
+                LEFT JOIN ledgers l ON l.id = ps.ledger_id
+                WHERE ps.voucher_id = :id
+                ORDER BY ps.id ASC
+            ");
+            $psStmt->execute(['id' => $id]);
+            $voucher['payment_entries'] = $psStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $adjStmt = $db->prepare("
+                SELECT va.*, l.name AS account_name
+                FROM voucher_adjustments va
+                LEFT JOIN ledgers l ON l.id = va.account_id
+                WHERE va.voucher_id = :id
+                ORDER BY va.id ASC
+            ");
+            $adjStmt->execute(['id' => $id]);
+            $voucher['adjustments'] = $adjStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $prevStmt = $db->prepare("SELECT id FROM vouchers WHERE voucher_type = :vtype AND status != 'CANCELLED' AND id < :id ORDER BY id DESC LIMIT 1");
+            $prevStmt->execute(['vtype' => $dbType, 'id' => $id]);
+            $voucher['prev_id'] = $prevStmt->fetchColumn() ?: null;
+
+            $nextStmt = $db->prepare("SELECT id FROM vouchers WHERE voucher_type = :vtype AND status != 'CANCELLED' AND id > :id ORDER BY id ASC LIMIT 1");
+            $nextStmt->execute(['vtype' => $dbType, 'id' => $id]);
+            $voucher['next_id'] = $nextStmt->fetchColumn() ?: null;
+
+            $allocs = $db->prepare("SELECT * FROM voucher_allocations WHERE voucher_id = :id ORDER BY id ASC");
+            $allocs->execute(['id' => $id]);
+            $voucher['allocations'] = $allocs->fetchAll(PDO::FETCH_ASSOC);
+            $voucher['return_summary'] = ['gold' => 0, 'silver' => 0, 'amount' => 0, 'pieces' => 0, 'weight' => 0];
+
+            echo json_encode(['success' => true, 'data' => $voucher]);
+            return;
+        }
         $stmt = $db->prepare("
             SELECT v.*, a.name AS account_name, a.mobile AS account_mobile, a.city AS account_city,
                    sa.name AS second_account_name,
@@ -213,6 +410,24 @@ class AccountingVoucherController {
         $direction = strtolower($_GET['direction'] ?? 'prev');
         $db = Database::getConnection();
 
+        if (self::usesJwerpSchema($db)) {
+            $dbType = self::toDbVoucherType($vtype, $db);
+            if ($currentId <= 0) {
+                $stmt = $db->prepare("SELECT id FROM vouchers WHERE voucher_type = :vtype AND status != 'CANCELLED' ORDER BY id DESC LIMIT 1");
+                $stmt->execute(['vtype' => $dbType]);
+                $id = $stmt->fetchColumn() ?: null;
+                echo json_encode(['success' => true, 'id' => $id ? (int)$id : null]);
+                return;
+            }
+            $op = $direction === 'next' ? '>' : '<';
+            $ord = $direction === 'next' ? 'ASC' : 'DESC';
+            $stmt = $db->prepare("SELECT id FROM vouchers WHERE voucher_type = :vtype AND status != 'CANCELLED' AND id {$op} :id ORDER BY id {$ord} LIMIT 1");
+            $stmt->execute(['vtype' => $dbType, 'id' => $currentId]);
+            $id = $stmt->fetchColumn() ?: null;
+            echo json_encode(['success' => true, 'id' => $id ? (int)$id : null]);
+            return;
+        }
+
         if ($currentId <= 0) {
             // From a new voucher, "prev" returns the latest saved voucher of this type
             $stmt = $db->prepare("
@@ -295,6 +510,117 @@ class AccountingVoucherController {
         }
 
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $db->beginTransaction();
+            try {
+                $dbType = self::toDbVoucherType($voucherType, $db);
+                $defaultSeries = self::defaultSeriesForType($voucherType);
+                $series = strtoupper(trim((string)($data['series'] ?? $defaultSeries))) ?: $defaultSeries;
+                $branchId = max(1, (int)($data['branch_id'] ?? 1));
+                $vDate = $data['voucher_date'] ?? date('Y-m-d');
+                $requestedNo = isset($data['voucher_no']) ? (int)$data['voucher_no'] : 0;
+
+                if ($requestedNo > 0) {
+                    $voucherNumber = $series . '-' . str_pad((string)$requestedNo, 4, '0', STR_PAD_LEFT);
+                    $dup = $db->prepare("SELECT id FROM vouchers WHERE voucher_number = :vn LIMIT 1");
+                    $dup->execute(['vn' => $voucherNumber]);
+                    if ($dup->fetchColumn()) {
+                        throw new \Exception("Duplicate voucher number {$voucherNumber} already exists.");
+                    }
+                    $nextNo = $requestedNo;
+                } else {
+                    $cntStmt = $db->prepare("SELECT COUNT(*) FROM vouchers WHERE voucher_type = :vt");
+                    $cntStmt->execute(['vt' => $dbType]);
+                    $nextNo = ((int)$cntStmt->fetchColumn()) + 1;
+                    $voucherNumber = $series . '-' . str_pad((string)$nextNo, 4, '0', STR_PAD_LEFT);
+                }
+
+                $pmode = strtoupper((string)($data['payment_mode'] ?? 'CASH'));
+                $pmStmt = $db->prepare("SELECT id FROM payment_modes WHERE UPPER(code) = :c LIMIT 1");
+                $pmStmt->execute(['c' => $pmode]);
+                $pmId = (int)($pmStmt->fetchColumn() ?: 1);
+                $fyId = (int)($db->query("SELECT id FROM financial_years ORDER BY id DESC LIMIT 1")->fetchColumn() ?: 1);
+
+                $totalDr = $amount;
+                $totalCr = $amount;
+                if ($hasEntries) {
+                    $totalDr = array_reduce($data['entries'], fn($s, $e) => $s + (float)($e['debit'] ?? $e['debit_amount'] ?? 0), 0.0);
+                    $totalCr = array_reduce($data['entries'], fn($s, $e) => $s + (float)($e['credit'] ?? $e['credit_amount'] ?? 0), 0.0);
+                }
+
+                $vStmt = $db->prepare("
+                    INSERT INTO vouchers (company_id, branch_id, financial_year_id, voucher_number, voucher_date, voucher_type,
+                        reference_type, reference_id, reference_no, payment_mode_id, total_debit, total_credit, narration, status, created_by)
+                    VALUES (1, :branch_id, :fy_id, :vnum, :vdate, :vtype,
+                        NULL, NULL, :ref_no, :pm_id, :tdr, :tcr, :narr, 'POSTED', 1)
+                ");
+                $vStmt->execute([
+                    'branch_id' => $branchId,
+                    'fy_id'     => $fyId,
+                    'vnum'      => $voucherNumber,
+                    'vdate'     => $vDate,
+                    'vtype'     => $dbType,
+                    'ref_no'    => $voucherNumber,
+                    'pm_id'     => $pmId,
+                    'tdr'       => round($totalDr, 2),
+                    'tcr'       => round($totalCr, 2),
+                    'narr'      => $data['narration'] ?? null,
+                ]);
+                $voucherId = (int)$db->lastInsertId();
+
+                if ($hasEntries) {
+                    $normalized = [];
+                    foreach ($data['entries'] as $e) {
+                        $normalized[] = [
+                            'ledger_id'   => (int)$e['ledger_id'],
+                            'sub_account' => $e['sub_account'] ?? null,
+                            'debit'       => (float)($e['debit'] ?? $e['debit_amount'] ?? 0),
+                            'credit'      => (float)($e['credit'] ?? $e['credit_amount'] ?? 0),
+                            'narration'   => $e['narration'] ?? ($data['narration'] ?? ''),
+                        ];
+                    }
+                    if (!in_array($voucherType, ['PURCHASE', 'SALE'], true) || empty($data['payment_entries'])) {
+                        self::assertNoSameAccountBothSides($normalized);
+                    }
+                    self::applyPartyFine($normalized, $data, $voucherType);
+                    AccountingEngine::post($voucherId, $dbType, $vDate, $normalized, $data['narration'] ?? '');
+                } elseif ($amount > 0) {
+                    $entries = self::buildAutoEntries($voucherType, $data, $db);
+                    if (empty($entries)) {
+                        throw new \Exception("Unable to build balanced accounting entries for {$voucherType}.");
+                    }
+                    self::applyPartyFine($entries, $data, $voucherType);
+                    AccountingEngine::post($voucherId, $dbType, $vDate, $entries, $data['narration'] ?? '');
+                } elseif ($voucherType === 'PURCHASE') {
+                    $entries = [];
+                    self::applyPartyFine($entries, $data, $voucherType);
+                    if (!empty($entries)) {
+                        AccountingEngine::post($voucherId, $dbType, $vDate, $entries, $data['narration'] ?? '');
+                    }
+                }
+
+                if (isset($data['purchase_items']) && is_array($data['purchase_items'])) {
+                    self::savePurchaseItems($db, $voucherId, $data['purchase_items']);
+                }
+                if (isset($data['material_entries']) && is_array($data['material_entries'])) {
+                    self::saveMaterialEntries($db, $voucherId, $data['material_entries']);
+                }
+                if (isset($data['payment_entries']) && is_array($data['payment_entries'])) {
+                    self::savePaymentEntries($db, $voucherId, $amount, $data['payment_entries'], $voucherType === 'SALE');
+                }
+                if (isset($data['adjustments']) && is_array($data['adjustments'])) {
+                    self::saveAdjustments($db, $voucherId, $data['adjustments']);
+                }
+
+                $db->commit();
+                echo json_encode(['success' => true, 'message' => 'Voucher created', 'voucher_id' => $voucherId, 'voucher_no' => $nextNo, 'series' => $series]);
+            } catch (\Exception $e) {
+                $db->rollBack();
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+            }
+            return;
+        }
         $db->beginTransaction();
         try {
             $defaultSeries = self::defaultSeriesForType($voucherType);
@@ -436,6 +762,93 @@ class AccountingVoucherController {
         if (!$id) { http_response_code(400); echo json_encode(['success' => false, 'message' => 'ID required']); return; }
 
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $db->beginTransaction();
+            try {
+                $curStmt = $db->prepare("SELECT voucher_type, voucher_number, branch_id, voucher_date, total_debit FROM vouchers WHERE id = :id");
+                $curStmt->execute(['id' => $id]);
+                $v = $curStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$v) throw new \Exception('Voucher not found');
+
+                $dbType = (string)$v['voucher_type'];
+                $voucherType = self::toUiVoucherType($dbType);
+                $vDate = $data['voucher_date'] ?? $v['voucher_date'];
+                $branchId = max(1, (int)($data['branch_id'] ?? $v['branch_id'] ?? 1));
+
+                if ($voucherType === 'SALE' && isset($data['payment_entries'])) {
+                    $data['entries'] = self::buildSaleEntries($data);
+                }
+                $hasEntries = !empty($data['entries']) && is_array($data['entries']);
+                $amount = (float)($data['amount'] ?? $data['net_amount'] ?? $v['total_debit']);
+                if ($hasEntries && !isset($data['amount']) && !isset($data['net_amount'])) {
+                    $amount = array_reduce($data['entries'], fn($s, $e) => $s + (float)($e['credit'] ?? $e['credit_amount'] ?? 0), 0.0);
+                }
+                $totalDr = $hasEntries
+                    ? array_reduce($data['entries'], fn($s, $e) => $s + (float)($e['debit'] ?? $e['debit_amount'] ?? 0), 0.0)
+                    : $amount;
+                $totalCr = $hasEntries
+                    ? array_reduce($data['entries'], fn($s, $e) => $s + (float)($e['credit'] ?? $e['credit_amount'] ?? 0), 0.0)
+                    : $amount;
+
+                $db->prepare("
+                    UPDATE vouchers SET branch_id = :branch_id, voucher_date = :vdate,
+                        total_debit = :tdr, total_credit = :tcr, narration = :narr, updated_at = NOW()
+                    WHERE id = :id
+                ")->execute([
+                    'branch_id' => $branchId,
+                    'vdate'     => $vDate,
+                    'tdr'       => round($totalDr, 2),
+                    'tcr'       => round($totalCr, 2),
+                    'narr'      => $data['narration'] ?? null,
+                    'id'        => $id,
+                ]);
+
+                if ($hasEntries) {
+                    $normalized = [];
+                    foreach ($data['entries'] as $e) {
+                        $normalized[] = [
+                            'ledger_id'   => (int)$e['ledger_id'],
+                            'sub_account' => $e['sub_account'] ?? null,
+                            'debit'       => (float)($e['debit'] ?? $e['debit_amount'] ?? 0),
+                            'credit'      => (float)($e['credit'] ?? $e['credit_amount'] ?? 0),
+                            'narration'   => $e['narration'] ?? ($data['narration'] ?? ''),
+                        ];
+                    }
+                    if (!in_array($voucherType, ['PURCHASE', 'SALE'], true) || empty($data['payment_entries'])) {
+                        self::assertNoSameAccountBothSides($normalized);
+                    }
+                    self::applyPartyFine($normalized, $data, $voucherType);
+                    AccountingEngine::post($id, $dbType, $vDate, $normalized, $data['narration'] ?? '');
+                } else {
+                    $entries = self::buildAutoEntries($voucherType, array_merge($data, ['amount' => $amount]), $db);
+                    self::applyPartyFine($entries, $data, $voucherType);
+                    if (!empty($entries)) {
+                        AccountingEngine::post($id, $dbType, $vDate, $entries, $data['narration'] ?? '');
+                    }
+                }
+
+                if (isset($data['purchase_items']) && is_array($data['purchase_items'])) {
+                    self::savePurchaseItems($db, $id, $data['purchase_items']);
+                }
+                if (isset($data['material_entries']) && is_array($data['material_entries'])) {
+                    self::saveMaterialEntries($db, $id, $data['material_entries']);
+                }
+                if (isset($data['payment_entries']) && is_array($data['payment_entries'])) {
+                    self::savePaymentEntries($db, $id, $amount, $data['payment_entries'], $voucherType === 'SALE');
+                }
+                if (isset($data['adjustments']) && is_array($data['adjustments'])) {
+                    self::saveAdjustments($db, $id, $data['adjustments']);
+                }
+
+                $db->commit();
+                echo json_encode(['success' => true, 'message' => 'Voucher updated', 'voucher_id' => $id]);
+            } catch (\Exception $e) {
+                $db->rollBack();
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+            }
+            return;
+        }
         $db->beginTransaction();
         try {
             $curStmt = $db->prepare("SELECT voucher_type, voucher_no, series, branch_id, is_pdc, voucher_date, account_id, second_account_id, net_amount, material_narration FROM vouchers WHERE id = :id");
@@ -567,6 +980,21 @@ class AccountingVoucherController {
         if (!$id) { http_response_code(400); echo json_encode(['success' => false, 'message' => 'ID required']); return; }
 
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $db->beginTransaction();
+            try {
+                AccountingEngine::reverse($id);
+                VoucherAllocationService::reverseAllocations($id);
+                $db->prepare("UPDATE vouchers SET status='CANCELLED', updated_at=NOW() WHERE id=:id")->execute(['id' => $id]);
+                $db->commit();
+                echo json_encode(['success' => true, 'message' => 'Voucher cancelled and allocations reversed']);
+            } catch (\Exception $e) {
+                $db->rollBack();
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+            }
+            return;
+        }
         $db->beginTransaction();
         try {
             AccountingEngine::reverse($id);
@@ -589,6 +1017,21 @@ class AccountingVoucherController {
         if (!$id) { http_response_code(400); echo json_encode(['success' => false, 'message' => 'ID required']); return; }
 
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $db->beginTransaction();
+            try {
+                AccountingEngine::reverse($id);
+                VoucherAllocationService::reverseAllocations($id);
+                $db->prepare("UPDATE vouchers SET status='CANCELLED', updated_at=NOW() WHERE id=:id")->execute(['id' => $id]);
+                $db->commit();
+                echo json_encode(['success' => true, 'message' => 'Invoice cancelled and accounting entries reversed']);
+            } catch (\Exception $e) {
+                $db->rollBack();
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+            }
+            return;
+        }
         $db->beginTransaction();
         try {
             AccountingEngine::reverse($id);
@@ -611,6 +1054,14 @@ class AccountingVoucherController {
             $series = self::defaultSeriesForType($vtype);
         }
         $db = Database::getConnection();
+        if (self::usesJwerpSchema($db)) {
+            $dbType = self::toDbVoucherType($vtype, $db);
+            $stmt = $db->prepare("SELECT COUNT(*) FROM vouchers WHERE voucher_type = :vtype");
+            $stmt->execute(['vtype' => $dbType]);
+            $last = (int)$stmt->fetchColumn();
+            echo json_encode(['success' => true, 'next_no' => $last + 1, 'series' => $series]);
+            return;
+        }
         $stmt = $db->prepare("SELECT MAX(voucher_no) FROM vouchers WHERE series = :series AND branch_id = :branch_id");
         $stmt->execute(['series' => $series, 'branch_id' => $branchId]);
         $last = (int)$stmt->fetchColumn();
@@ -621,6 +1072,16 @@ class AccountingVoucherController {
         $vtype = strtoupper(trim($_GET['voucher_type'] ?? ''));
         $db = Database::getConnection();
         $defaultSeries = $vtype !== '' ? self::defaultSeriesForType($vtype) : '';
+
+        if (self::usesJwerpSchema($db)) {
+            $list = $defaultSeries !== '' ? [$defaultSeries] : ['PURCHASE M', 'SAL', 'REC', 'PAY', 'CON', 'JNL'];
+            echo json_encode([
+                'success' => true,
+                'data' => $list,
+                'default_series' => $defaultSeries !== '' ? $defaultSeries : $list[0],
+            ]);
+            return;
+        }
 
         if ($vtype !== '') {
             $stmt = $db->prepare("
@@ -908,8 +1369,10 @@ class AccountingVoucherController {
             }
         }
 
-        $db->prepare("UPDATE vouchers SET settled_fine_gold = :gf, settled_fine_silver = :sf WHERE id = :id")
-           ->execute(['gf' => round($netGoldFine, 3), 'sf' => round($netSilverFine, 3), 'id' => $voucherId]);
+        if (!self::usesJwerpSchema($db)) {
+            $db->prepare("UPDATE vouchers SET settled_fine_gold = :gf, settled_fine_silver = :sf WHERE id = :id")
+               ->execute(['gf' => round($netGoldFine, 3), 'sf' => round($netSilverFine, 3), 'id' => $voucherId]);
+        }
     }
 
     /**
@@ -920,12 +1383,11 @@ class AccountingVoucherController {
            ->execute(['vid' => $voucherId]);
 
         $defaultStampId = (int)($db->query("SELECT id FROM purity_stamps ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
-        $itemLookup = $db->prepare("
-            SELECT i.id, i.name, c.metal_type
-            FROM items i
-            LEFT JOIN categories c ON c.id = i.category_id
-            WHERE i.id = :id LIMIT 1
-        ");
+        $itemCols = $db->query('SHOW COLUMNS FROM items')->fetchAll(PDO::FETCH_COLUMN);
+        $hasJwerpItems = in_array('item_name', $itemCols, true);
+        $itemLookup = $hasJwerpItems
+            ? $db->prepare("SELECT i.id, i.item_name AS name, COALESCE(m.name, 'SILVER') AS metal_type FROM items i LEFT JOIN metals m ON m.id = i.metal_id WHERE i.id = :id LIMIT 1")
+            : $db->prepare("SELECT i.id, i.name, c.metal_type FROM items i LEFT JOIN categories c ON c.id = i.category_id WHERE i.id = :id LIMIT 1");
 
         $insStmt = $db->prepare("
             INSERT INTO voucher_items (
@@ -971,7 +1433,9 @@ class AccountingVoucherController {
             $diaWt = max(0.0, (float)($row['diamond_weight'] ?? $row['dia_wt'] ?? 0));
             $stnWt = max(0.0, (float)($row['stone_weight'] ?? $row['stn_wt'] ?? 0));
 
-            $calc = CalculationService::calculateItemValues($grWt, $lessWt, $tunch, $wastage, $rate, $labourRate, $labourOn, 0.0, $pieces);
+            $isWeightBasedLabour = in_array($labourOn, ['PER_GRAM_NET', 'NET_WT', 'PER_GRAM_GROSS', 'GROSS_WT', 'PER_GRAM_FINE', 'FINE_WT'], true);
+            $effectiveLabourRate = $isWeightBasedLabour ? ($labourRate / 1000.0) : $labourRate;
+            $calc = CalculationService::calculateItemValues($grWt, $lessWt, $tunch, $wastage, $rate / 1000.0, $effectiveLabourRate, $labourOn, 0.0, $pieces);
             $fineWt = isset($row['fine_weight']) && (float)$row['fine_weight'] > 0
                 ? round((float)$row['fine_weight'], 3)
                 : $calc['fine_weight'];
@@ -1100,20 +1564,22 @@ class AccountingVoucherController {
         $outstanding = max(0.0, round($netAmount - $totalPaid, 2));
         $status = $totalPaid <= 0 ? 'UNPAID' : ($outstanding <= 0.01 ? 'PAID' : 'PARTIAL');
 
-        $db->prepare("
-            UPDATE vouchers
-            SET paid_amount = :paid,
-                outstanding_amount = :out,
-                payment_status = :pstatus,
-                payment_mode = COALESCE(:pmode, payment_mode)
-            WHERE id = :id
-        ")->execute([
-            'paid'    => $totalPaid,
-            'out'     => $outstanding,
-            'pstatus' => $status,
-            'pmode'   => $firstMode,
-            'id'      => $voucherId,
-        ]);
+        if (!self::usesJwerpSchema($db)) {
+            $db->prepare("
+                UPDATE vouchers
+                SET paid_amount = :paid,
+                    outstanding_amount = :out,
+                    payment_status = :pstatus,
+                    payment_mode = COALESCE(:pmode, payment_mode)
+                WHERE id = :id
+            ")->execute([
+                'paid'    => $totalPaid,
+                'out'     => $outstanding,
+                'pstatus' => $status,
+                'pmode'   => $firstMode,
+                'id'      => $voucherId,
+            ]);
+        }
     }
 
     /**

@@ -19,6 +19,12 @@ import { fetchCustomerByIdApi, updateCustomerApi, checkCustomerDuplicatesApi } f
 import { showSuccessAlert, showErrorAlert, showValidationAlert } from '../../utils/alert';
 import { AccountGroupSelect } from '../common/AccountGroupSelect';
 
+// Local calendar date (toISOString() is UTC, which is yesterday in IST before 05:30)
+const localToday = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+};
+
 interface CustomerEditPageProps {
   customerId: number;
   onBackToList?: () => void;
@@ -56,6 +62,9 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
 
     Occupation: '',
     Potential: '0',
+    OpeningBalance: '0',
+    OpeningBalanceType: 'DR' as 'DR' | 'CR',
+    OpeningBalanceDate: localToday(),
     PANNo: '',
     Aadhaar: '',
     GSTNo: '',
@@ -74,12 +83,13 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
   const [serverError, setServerError] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localToday();
 
   useEffect(() => {
     let isMounted = true;
     setIsLoading(true);
     setServerError(null);
+    setInitialData(null);
 
     fetchCustomerByIdApi(customerId)
       .then((data) => {
@@ -109,6 +119,9 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
 
           Occupation: data.Occupation || '',
           Potential: String(data.Potential ?? '0'),
+          OpeningBalance: String((data as any).OpeningBalance ?? (data as any).opening_balance ?? '0'),
+           OpeningBalanceType: (((data as any).OpeningBalanceType ?? (data as any).opening_balance_type ?? 'DR').toUpperCase() === 'CR' ? 'CR' : 'DR') as 'DR' | 'CR',
+           OpeningBalanceDate: String((data as any).OpeningBalanceDate || (data as any).opening_balance_date || '').slice(0, 10),
           PANNo: data.PANNo || '',
           Aadhaar: data.Aadhaar || '',
           GSTNo: data.GSTNo || '',
@@ -158,48 +171,36 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
   const validateForm = (): Record<string, string> => {
     const newErrors: Record<string, string> = {};
 
-    // 1. Name is required
-    if (!formData.Name.trim()) {
-      newErrors.Name = 'This field is required.';
-    }
-
-    // 2. Gender is required
-    if (!formData.Gender) {
-      newErrors.Gender = 'This field is required.';
-    }
-
-    // 3. Mobile validation (required if provided)
+    // 1. Mobile validation (optional, validate format if provided)
     if (formData.Mobile.trim()) {
       const cleanMobile = formData.Mobile.trim().replace(/\s+|-/g, '');
       if (!/^\d{10}$/.test(cleanMobile)) {
         newErrors.Mobile = 'Mobile number must be exactly 10 digits.';
       }
-    } else {
-      newErrors.Mobile = 'Mobile number is required.';
     }
 
-    // 4. Email validation (optional, validate format if provided)
+    // 2. Email validation (optional, validate format if provided)
     if (formData.Email.trim()) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.Email.trim())) {
         newErrors.Email = 'Please enter a valid email address.';
       }
     }
 
-    // 5. PIN Code validation (optional, validate format if provided)
+    // 3. PIN Code validation (optional, validate format if provided)
     if (formData.Pin.trim()) {
       if (!/^\d{6}$/.test(formData.Pin.trim())) {
         newErrors.Pin = 'PIN Code must be exactly 6 digits.';
       }
     }
 
-    // 6. PAN Number validation (optional, validate format if provided)
+    // 4. PAN Number validation (optional, validate format if provided)
     if (formData.PANNo.trim()) {
       if (!/^[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}$/.test(formData.PANNo.trim())) {
         newErrors.PANNo = 'PAN Number must be in format ABCDE1234F.';
       }
     }
 
-    // 7. Aadhaar Number validation (optional, validate format if provided)
+    // 5. Aadhaar Number validation (optional, validate format if provided)
     if (formData.Aadhaar.trim()) {
       const cleanAadhaar = formData.Aadhaar.trim().replace(/\s+|-/g, '');
       if (!/^\d{12}$/.test(cleanAadhaar)) {
@@ -207,103 +208,29 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
       }
     }
 
-    // 8. GST Number validation (required if provided)
+    // 6. GST Number validation (optional, validate format if provided)
     if (formData.GSTNo.trim()) {
       if (!/^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}[1-9A-Za-z]{1}Z[0-9A-Za-z]{1}$/.test(formData.GSTNo.trim())) {
         newErrors.GSTNo = 'GST Number must be a valid 15-character GSTIN.';
       }
     }
 
-    // 9. Potential validation (required if provided)
+    // 7. Potential validation (optional, validate numeric if provided)
     if (formData.Potential !== '') {
       const pot = parseFloat(formData.Potential);
       if (isNaN(pot)) {
         newErrors.Potential = 'Must be a valid number.';
       }
-    } else {
-      newErrors.Potential = 'Potential is required.';
     }
 
-    // 10. DOB validation
+    // 8. DOB validation
     if (formData.DOB && formData.DOB > todayStr) {
       newErrors.DOB = 'Date of Birth cannot be in the future.';
     }
 
-    // 11. Spouse DOB validation
+    // 9. Spouse DOB validation
     if (formData.SpouseDOB && formData.SpouseDOB > todayStr) {
       newErrors.SpouseDOB = 'Spouse Date of Birth cannot be in the future.';
-    }
-
-    // 12. Education is required
-    if (!formData.Education.trim()) {
-      newErrors.Education = 'This field is required.';
-    }
-
-    // 13. Marital Status is required
-    if (!formData.Married) {
-      newErrors.Married = 'This field is required.';
-    }
-
-    // 14. Spouse Name is required
-    if (!formData.Spouse.trim()) {
-      newErrors.Spouse = 'This field is required.';
-    }
-
-    // 15. Anniversary is required
-    if (!formData.Anniversary.trim()) {
-      newErrors.Anniversary = 'This field is required.';
-    }
-
-    // 16. Firm/Company Name is required
-    if (!formData.FirmName.trim()) {
-      newErrors.FirmName = 'This field is required.';
-    }
-
-    // 17. City is required
-    if (!formData.City.trim()) {
-      newErrors.City = 'This field is required.';
-    }
-
-    // 18. Address Line 1 is required
-    if (!formData.Address1.trim()) {
-      newErrors.Address1 = 'This field is required.';
-    }
-
-    // 19. Address Line 2 is required
-    if (!formData.Address2.trim()) {
-      newErrors.Address2 = 'This field is required.';
-    }
-
-    // 20. Address Line 3 is required
-    if (!formData.Address3.trim()) {
-      newErrors.Address3 = 'This field is required.';
-    }
-
-    // 21. Location/Area is required
-    if (!formData.Location.trim()) {
-      newErrors.Location = 'This field is required.';
-    }
-
-    // 22. PAN No format validation (required if provided)
-    if (formData.PANNo.trim()) {
-      if (!/^[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}$/.test(formData.PANNo.trim())) {
-        newErrors.PANNo = 'PAN Number must be in format ABCDE1234F.';
-      }
-    }
-
-    // 23. Aadhaar format validation (required if provided)
-    if (formData.Aadhaar.trim()) {
-      const cleanAadhaar = formData.Aadhaar.trim().replace(/\s+|-/g, '');
-      if (!/^\d{12}$/.test(cleanAadhaar)) {
-        newErrors.Aadhaar = 'Aadhaar Number must be exactly 12 digits.';
-      }
-    }
-
-    // 24. GST format validation (required if provided)
-    if (formData.GSTNo.trim()) {
-      if (!/^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}[1-9A-Za-z]{1}Z[0-9A-Za-z]{1}$/.test(formData.GSTNo.trim())) {
-        newErrors.GSTNo = 'GST Number must be a valid 15-character GSTIN.';
-      }
     }
 
     setErrors(newErrors);
@@ -324,6 +251,14 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
+
+    // Never save the blank default form over a record that failed to load
+    if (!initialData) {
+      const msg = 'Customer details did not load, so nothing was saved. Please reopen this customer.';
+      setServerError(msg);
+      showErrorAlert(msg, 'Error!');
+      return;
+    }
 
     const validationErrors = validateForm();
     setErrors(validationErrors);
@@ -353,6 +288,9 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
         ...formData,
         Gender: formData.Gender as 'Male' | 'Female' | 'Other',
         Potential: parseFloat(formData.Potential) || 0,
+        OpeningBalance: Math.max(0, Number(formData.OpeningBalance) || 0),
+        OpeningBalanceType: formData.OpeningBalanceType,
+        OpeningBalanceDate: formData.OpeningBalanceDate || null,
         PANNo: formData.PANNo.toUpperCase().trim(),
         GSTNo: formData.GSTNo.toUpperCase().trim(),
         Married: formData.Married ? 1 : 0,
@@ -484,18 +422,13 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Full Name <span className="text-red-500">*</span>
+                Full Name
               </label>
               <input
                 type="text"
                 name="Name"
                 value={formData.Name}
                 onChange={handleInputChange}
-                onBlur={() => {
-                  if (!formData.Name.trim()) {
-                    setErrors((prev) => ({ ...prev, Name: 'This field is required.' }));
-                  }
-                }}
                 className={`w-full px-3 py-2 text-xs rounded-xl border bg-slate-50/50 dark:bg-slate-900/50 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all ${errors.Name ? 'border-red-500 text-red-900' : 'border-slate-200 dark:border-slate-700'
                   }`}
               />
@@ -878,6 +811,32 @@ export const CustomerEditPage: React.FC<CustomerEditPageProps> = ({
               {errors.GSTNo && <p className="text-[11px] text-red-500 mt-1">{errors.GSTNo}</p>}
             </div>
           </div>
+        </div>
+
+        {/* OPENING BALANCE */}
+        <div className="bg-white dark:bg-[#0f1319] rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <div className="flex items-center gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+            <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">Opening Balance</h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Opening Balance Amount (₹)</label>
+              <input type="number" name="OpeningBalance" min="0" step="0.01" value={formData.OpeningBalance} onChange={handleInputChange} placeholder="0.00" className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Balance Type</label>
+              <select name="OpeningBalanceType" value={formData.OpeningBalanceType} onChange={handleInputChange} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+                <option value="DR">Debit (DR)</option>
+                <option value="CR">Credit (CR)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Opening Balance Date</label>
+              <input type="date" name="OpeningBalanceDate" value={formData.OpeningBalanceDate} onChange={handleInputChange} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3">Optional. This balance should be reflected in the customer ledger as an opening entry, not as a sale or receipt voucher.</p>
         </div>
 
         {/* SECTION 4: Jewelry Preferences & Remarks */}

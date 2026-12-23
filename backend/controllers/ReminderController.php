@@ -80,10 +80,12 @@ class ReminderController {
         $runBatch($orders);
 
         // 2. Repair Due Date (job_cards or sale_register mentioning repair)
+        $kCols = $db->query('SHOW COLUMNS FROM karigars')->fetchAll(PDO::FETCH_COLUMN);
+        $kNameCol = in_array('karigar_name', $kCols, true) ? 'k.karigar_name' : 'k.name';
         $repairs = $db->query("
             SELECT jc.id AS source_id, 'REPAIR_DUE_DATE' AS reminder_type, 'JOB_CARD_REPAIR' AS source_type,
                    jc.karigar_id AS party_id, CONCAT('Repair Job #', jc.job_no) AS title,
-                   k.karigar_name AS party_name, k.mobile AS phone,
+                   {$kNameCol} AS party_name, k.mobile AS phone,
                    CONCAT('Repair Job #', jc.job_no, ' ', COALESCE(jc.notes, '')) AS description,
                    jc.issue_date AS transaction_date,
                    COALESCE(jc.due_date, DATE_ADD(jc.issue_date, INTERVAL 5 DAY)) AS due_date,
@@ -95,18 +97,21 @@ class ReminderController {
         $runBatch($repairs);
 
         // 3. PDC (vouchers with is_pdc = 1)
-        $pdcs = $db->query("
-            SELECT v.id AS source_id, 'PDC' AS reminder_type, 'VOUCHER_PDC' AS source_type,
-                   v.account_id AS party_id, CONCAT('PDC ', COALESCE(v.series,''), '/', v.voucher_no) AS title,
-                   COALESCE(a.name, 'Party') AS party_name, COALESCE(a.mobile, '') AS phone,
-                   CONCAT('PDC ', v.voucher_type, ' #', COALESCE(v.series,''), '/', v.voucher_no, ' ', COALESCE(v.narration,'')) AS description,
-                   v.voucher_date AS transaction_date, v.voucher_date AS due_date,
-                   0 AS gold_wt, 0 AS silver_wt, v.net_amount AS amount
-            FROM vouchers v
-            LEFT JOIN accounts a ON a.id = v.account_id
-            WHERE v.is_pdc = 1 AND v.deleted_at IS NULL AND v.status != 'CANCELLED'
-        ")->fetchAll(PDO::FETCH_ASSOC);
-        $runBatch($pdcs);
+        $vCols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array('is_pdc', $vCols, true) && in_array('deleted_at', $vCols, true)) {
+            $pdcs = $db->query("
+                SELECT v.id AS source_id, 'PDC' AS reminder_type, 'VOUCHER_PDC' AS source_type,
+                       v.account_id AS party_id, CONCAT('PDC ', COALESCE(v.series,''), '/', v.voucher_no) AS title,
+                       COALESCE(a.name, 'Party') AS party_name, COALESCE(a.mobile, '') AS phone,
+                       CONCAT('PDC ', v.voucher_type, ' #', COALESCE(v.series,''), '/', v.voucher_no, ' ', COALESCE(v.narration,'')) AS description,
+                       v.voucher_date AS transaction_date, v.voucher_date AS due_date,
+                       0 AS gold_wt, 0 AS silver_wt, v.net_amount AS amount
+                FROM vouchers v
+                LEFT JOIN accounts a ON a.id = v.account_id
+                WHERE v.is_pdc = 1 AND v.deleted_at IS NULL AND v.status != 'CANCELLED'
+            ")->fetchAll(PDO::FETCH_ASSOC);
+            $runBatch($pdcs);
+        }
 
         // 4. Due Payment (sale_register + purchase_register + vouchers with outstanding_amount > 0)
         $saleDue = $db->query("
@@ -136,18 +141,20 @@ class ReminderController {
         ")->fetchAll(PDO::FETCH_ASSOC);
         $runBatch($purchaseDue);
 
-        $voucherDue = $db->query("
-            SELECT v.id AS source_id, 'DUE_PAYMENT' AS reminder_type, 'VOUCHER_DUE' AS source_type,
-                   v.account_id AS party_id, CONCAT(v.voucher_type, ' Due #', v.voucher_no) AS title,
-                   COALESCE(a.name, 'Party') AS party_name, COALESCE(a.mobile, '') AS phone,
-                   CONCAT(v.voucher_type, ' ', COALESCE(v.series,''), '/', v.voucher_no, ' Due') AS description,
-                   v.voucher_date AS transaction_date, v.voucher_date AS due_date,
-                   0 AS gold_wt, 0 AS silver_wt, v.outstanding_amount AS amount
-            FROM vouchers v
-            LEFT JOIN accounts a ON a.id = v.account_id
-            WHERE v.outstanding_amount > 0 AND v.deleted_at IS NULL AND v.status != 'CANCELLED'
-        ")->fetchAll(PDO::FETCH_ASSOC);
-        $runBatch($voucherDue);
+        if (in_array('outstanding_amount', $vCols, true) && in_array('deleted_at', $vCols, true)) {
+            $voucherDue = $db->query("
+                SELECT v.id AS source_id, 'DUE_PAYMENT' AS reminder_type, 'VOUCHER_DUE' AS source_type,
+                       v.account_id AS party_id, CONCAT(v.voucher_type, ' Due #', v.voucher_no) AS title,
+                       COALESCE(a.name, 'Party') AS party_name, COALESCE(a.mobile, '') AS phone,
+                       CONCAT(v.voucher_type, ' ', COALESCE(v.series,''), '/', v.voucher_no, ' Due') AS description,
+                       v.voucher_date AS transaction_date, v.voucher_date AS due_date,
+                       0 AS gold_wt, 0 AS silver_wt, v.outstanding_amount AS amount
+                FROM vouchers v
+                LEFT JOIN accounts a ON a.id = v.account_id
+                WHERE v.outstanding_amount > 0 AND v.deleted_at IS NULL AND v.status != 'CANCELLED'
+            ")->fetchAll(PDO::FETCH_ASSOC);
+            $runBatch($voucherDue);
+        }
 
         // 4b. Party Balances (daily_balance with non-zero gold/silver/amount)
         $dailyBalDue = $db->query("
@@ -168,7 +175,7 @@ class ReminderController {
         $karigarJobs = $db->query("
             SELECT jc.id AS source_id, 'KARIGAR_DUE_DATE' AS reminder_type, 'JOB_CARD' AS source_type,
                    jc.karigar_id AS party_id, CONCAT('Karigar Job #', jc.job_no) AS title,
-                   k.karigar_name AS party_name, k.mobile AS phone,
+                   {$kNameCol} AS party_name, k.mobile AS phone,
                    CONCAT('Job #', jc.job_no, ' (', COALESCE(jc.design_code, 'Item'), ')') AS description,
                    jc.issue_date AS transaction_date,
                    COALESCE(jc.due_date, DATE_ADD(jc.issue_date, INTERVAL 7 DAY)) AS due_date,

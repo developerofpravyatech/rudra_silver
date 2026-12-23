@@ -27,6 +27,7 @@ import {
 } from '../../services/api';
 import { CategoryOption, PurityStampOption, StockListOption } from '../../types';
 import { StockListSelect } from './StockListSelect';
+import { AccountGroupSelect } from '../common/AccountGroupSelect';
 
 interface ItemEditPageProps {
   recordId: number;
@@ -47,6 +48,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
   const [formData, setFormData] = useState({
     // A. Basic Information
     group_name: '',
+    account_group_id: null as number | null,
     code: '',
     category_id: 1,
     name: '',
@@ -180,6 +182,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
         setFormData({
           // A. Basic Information
           group_name: item.group_name || '',
+          account_group_id: (item as any).account_group_id ? Number((item as any).account_group_id) : null,
           code: item.code || '',
           category_id: item.category_id || (cats[0]?.id ?? 1),
           name: item.name || '',
@@ -353,21 +356,11 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
   const validateForm = (): boolean => {
     const errors: Record<string, string> = {};
 
-    if (!formData.name.trim()) {
-      errors.name = 'This field is required.';
-    }
-
-    if (!formData.code.trim()) {
-      errors.code = 'This field is required.';
-    } else if (codeStatus.available === false) {
+    if (formData.code.trim() && codeStatus.available === false) {
       errors.code = codeStatus.message || 'Item Code is already in use by another item.';
     }
 
-    if (!formData.group_name.trim()) {
-      errors.group_name = 'This field is required.';
-    }
-
-    if (isNaN(Number(formData.tunch)) || Number(formData.tunch) < 0 || Number(formData.tunch) > 100) {
+    if (formData.tunch !== '' && (isNaN(Number(formData.tunch)) || Number(formData.tunch) < 0 || Number(formData.tunch) > 100)) {
       errors.tunch = 'Tunch must be between 0 and 100.';
     }
 
@@ -400,6 +393,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
     const payload = {
       // A. Basic Information
       group_name: formData.group_name.trim(),
+      account_group_id: formData.account_group_id || null,
       code: formData.code.trim().toUpperCase(),
       category_id: Number(formData.category_id),
       name: formData.name.trim(),
@@ -591,37 +585,19 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* Group Name */}
+            {/* Account Group */}
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">
-                Group Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                name="group_name"
-                value={formData.group_name}
-                onChange={(e) => handleChange('group_name', e.target.value)}
-                onBlur={() => {
-                  if (!formData.group_name.trim()) {
-                    setFormErrors((prev) => ({ ...prev, group_name: 'This field is required.' }));
-                  }
-                }}
-                placeholder="e.g. SILVER JEWELLERY"
-                className={`w-full px-3 py-2 rounded-xl border text-xs text-slate-800 focus:outline-hidden focus:ring-2 ${
-                  formErrors.group_name
-                    ? 'border-red-400 focus:ring-red-200 bg-red-50/30'
-                    : 'border-slate-300 focus:ring-blue-500/20 focus:border-blue-600'
-                }`}
+              <label className="text-xs font-bold text-slate-700 block mb-1">Account Group</label>
+              <AccountGroupSelect
+                value={formData.account_group_id}
+                onChange={(gid) => setFormData((prev) => ({ ...prev, account_group_id: gid }))}
               />
-              {formErrors.group_name && (
-                <span className="text-[11px] text-red-600 font-medium mt-1 block">{formErrors.group_name}</span>
-              )}
             </div>
 
             {/* Item Code (with uniqueness check excluding current item) */}
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                Item Code <span className="text-red-500">*</span>
+                Item Code
               </label>
               <div className="relative">
                 <input
@@ -632,9 +608,7 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
                     handleChange('code', e.target.value.toUpperCase());
                   }}
                   onBlur={(e) => {
-                    if (!e.target.value.trim()) {
-                      setFormErrors((prev) => ({ ...prev, code: 'This field is required.' }));
-                    } else {
+                    if (e.target.value.trim()) {
                       handleCheckCode(e.target.value);
                     }
                   }}
@@ -681,28 +655,16 @@ export const ItemEditPage: React.FC<ItemEditPageProps> = ({ recordId, onBackToLi
             {/* Item Name */}
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                Item Name <span className="text-red-500">*</span>
+                Item Name
               </label>
               <input
                 type="text"
                 name="name"
                 value={formData.name}
                 onChange={(e) => handleChange('name', e.target.value)}
-                onBlur={() => {
-                  if (!formData.name.trim()) {
-                    setFormErrors((prev) => ({ ...prev, name: 'This field is required.' }));
-                  }
-                }}
                 placeholder="e.g. SILVER PAYAL"
-                className={`w-full px-3 py-2 rounded-xl border text-xs text-slate-800 focus:outline-hidden focus:ring-2 ${
-                  formErrors.name
-                    ? 'border-red-400 focus:ring-red-200 bg-red-50/30'
-                    : 'border-slate-300 focus:ring-blue-500/20 focus:border-blue-600'
-                }`}
+                className="w-full px-3 py-2 rounded-xl border text-xs text-slate-800 focus:outline-hidden focus:ring-2 border-slate-300 focus:ring-blue-500/20 focus:border-blue-600"
               />
-              {formErrors.name && (
-                <span className="text-[11px] text-red-600 font-medium mt-1 block">{formErrors.name}</span>
-              )}
             </div>
 
             {/* Default Stamp */}

@@ -35,6 +35,8 @@ class Customer {
             'JewKnow'     => trim($input['JewKnow'] ?? $input['jew_know'] ?? $input['jewelry_knowledge'] ?? $input['jewelryKnowledge'] ?? ''),
             'Education'   => trim($input['Education'] ?? $input['education'] ?? ''),
             'Potential'   => isset($input['Potential']) ? (float)$input['Potential'] : (isset($input['potential']) ? (float)$input['potential'] : 0.0),
+            'OpeningBalance'   => isset($input['OpeningBalance']) ? (float)$input['OpeningBalance'] : (isset($input['opening_balance']) ? (float)$input['opening_balance'] : 0.0),
+            'OpeningBalanceType' => $input['OpeningBalanceType'] ?? $input['opening_balance_type'] ?? 'DR',
             'PANNo'       => strtoupper(trim($input['PANNo'] ?? $input['pan_no'] ?? $input['pan_number'] ?? $input['panNumber'] ?? '')),
             'Aadhaar'     => trim($input['Aadhaar'] ?? $input['aadhaar'] ?? $input['aadhaar_number'] ?? $input['aadhaarNumber'] ?? ''),
             'GSTNo'       => strtoupper(trim($input['GSTNo'] ?? $input['gst_no'] ?? $input['gst_number'] ?? $input['gstNumber'] ?? '')),
@@ -52,10 +54,8 @@ class Customer {
     public static function validate(array $data, bool $isUpdate = false, ?int $id = null): array {
         $errors = [];
 
-        // 1. Name is required
-        if (empty($data['Name'])) {
-            $errors['Name'] = 'Customer Name is required.';
-        } elseif (mb_strlen($data['Name']) > 100) {
+        // 1. Name length check if provided
+        if (!empty($data['Name']) && mb_strlen($data['Name']) > 100) {
             $errors['Name'] = 'Customer Name must not exceed 100 characters.';
         }
 
@@ -313,13 +313,38 @@ class Customer {
      */
     public static function findById(int $id): ?array {
         $db = Database::getConnection();
-        $stmt = $db->prepare("
-            SELECT c.*,
-                   (SELECT l.group_id FROM ledgers l WHERE l.ledger_name = c.Name AND l.status != 'DELETED' LIMIT 1) AS group_id
-            FROM customer c
-            WHERE c.CustomerID = :id
-            LIMIT 1
-        ");
+        $isJwerpLedgers = (bool)$db->query("SHOW COLUMNS FROM ledgers LIKE 'account_group_id'")->fetchColumn();
+        $hasObDate = (bool)$db->query("SHOW COLUMNS FROM ledgers LIKE 'opening_balance_date'")->fetchColumn();
+        $obDateSel = $hasObDate ? 'l.opening_balance_date' : 'NULL';
+        if ($isJwerpLedgers) {
+            $stmt = $db->prepare("
+                SELECT c.*,
+                       l.account_group_id AS group_id,
+                       COALESCE(l.opening_balance, 0) AS opening_balance,
+                       COALESCE(NULLIF(l.opening_balance_type, 'NIL'), 'DR') AS opening_balance_type,
+                       {$obDateSel} AS opening_balance_date
+                FROM customer c
+                LEFT JOIN ledgers l ON l.id = (
+                    SELECT l2.id FROM ledgers l2 WHERE l2.name = c.Name AND l2.is_active = 1 LIMIT 1
+                )
+                WHERE c.CustomerID = :id
+                LIMIT 1
+            ");
+        } else {
+            $stmt = $db->prepare("
+                SELECT c.*,
+                       l.group_id AS group_id,
+                       COALESCE(l.opening_balance, 0) AS opening_balance,
+                       COALESCE(NULLIF(l.opening_balance_type, 'NIL'), 'DR') AS opening_balance_type,
+                       {$obDateSel} AS opening_balance_date
+                FROM customer c
+                LEFT JOIN ledgers l ON l.id = (
+                    SELECT l2.id FROM ledgers l2 WHERE l2.ledger_name = c.Name AND l2.status != 'DELETED' LIMIT 1
+                )
+                WHERE c.CustomerID = :id
+                LIMIT 1
+            ");
+        }
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -391,29 +416,74 @@ class Customer {
 
             $newId = (int)$db->lastInsertId();
 
-            // Auto-create linked ledger in Ledger Master (Sundry Debtors group)
-            // Use same transaction so rollback occurs if ledger creation fails
+            // Auto-create linked ledger in Ledger Master (Sundry Debtors group) when Name is provided
             $ledgerName = $normalized['Name'];
-            // Check if ledger already exists for this customer name (duplicate prevention)
-            $checkStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :name AND status != 'DELETED' LIMIT 1");
-            $checkStmt->execute([':name' => $ledgerName]);
-            $existingLedgerId = $checkStmt->fetchColumn();
+            $obAmount = max(0.0, (float)($input['OpeningBalance'] ?? $input['opening_balance'] ?? 0));
+            $obTypeRaw = strtoupper(trim((string)($input['OpeningBalanceType'] ?? $input['opening_balance_type'] ?? 'DR')));
+            $obType = in_array($obTypeRaw, ['DR', 'CR'], true) ? $obTypeRaw : 'DR';
+            $obTypeDb = $obAmount > 0 ? $obType : 'NIL';
+            $obDateRaw = trim((string)($input['OpeningBalanceDate'] ?? $input['opening_balance_date'] ?? ''));
+            $obDate = ($obDateRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $obDateRaw)) ? $obDateRaw : null;
 
-            if (!$existingLedgerId) {
-                $groupId = !empty($input['group_id']) ? (int)$input['group_id'] : 0;
-                if ($groupId <= 0) {
-                    // Create new ledger under Sundry Debtors (Customers) group (do not set account_ref_id, which references accounts.id)
-                    $groupStmt = $db->prepare("SELECT id FROM account_groups WHERE name = :gname LIMIT 1");
-                    $groupStmt->execute([':gname' => 'Sundry Debtors (Customers)']);
-                    $groupId = (int)($groupStmt->fetchColumn() ?: 1);
+            if ($ledgerName !== '') {
+                $isJwerpLedgers = (bool)$db->query("SHOW COLUMNS FROM ledgers LIKE 'account_group_id'")->fetchColumn();
+                $hasObDate = (bool)$db->query("SHOW COLUMNS FROM ledgers LIKE 'opening_balance_date'")->fetchColumn();
+                if ($isJwerpLedgers) {
+                    $checkStmt = $db->prepare("SELECT id FROM ledgers WHERE name = :name AND is_active = 1 LIMIT 1");
+                    $checkStmt->execute([':name' => $ledgerName]);
+                    $existingLedgerId = $checkStmt->fetchColumn();
+
+                    if (!$existingLedgerId) {
+                        $groupId = !empty($input['group_id']) ? (int)$input['group_id'] : 0;
+                        if ($groupId <= 0) {
+                            $groupStmt = $db->prepare("SELECT id FROM account_groups WHERE name LIKE '%Sundry Debtors%' LIMIT 1");
+                            $groupStmt->execute();
+                            $groupId = (int)($groupStmt->fetchColumn() ?: 3);
+                        }
+                        $code = \Models\Ledger::nextCode();
+                        if ($hasObDate) {
+                            $ins = $db->prepare("
+                                INSERT INTO ledgers (company_id, code, name, account_group_id, party_type, opening_balance, opening_balance_type, opening_balance_date, is_active, created_at, updated_at)
+                                VALUES (1, :code, :name, :gid, 'CUSTOMER', :ob, :obt, :obd, 1, NOW(), NOW())
+                            ");
+                            $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId, ':ob' => $obAmount, ':obt' => $obType, ':obd' => $obDate]);
+                        } else {
+                            $ins = $db->prepare("
+                                INSERT INTO ledgers (company_id, code, name, account_group_id, party_type, opening_balance, opening_balance_type, is_active, created_at, updated_at)
+                                VALUES (1, :code, :name, :gid, 'CUSTOMER', :ob, :obt, 1, NOW(), NOW())
+                            ");
+                            $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId, ':ob' => $obAmount, ':obt' => $obType]);
+                        }
+                    }
+                } else {
+                    $checkStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :name AND status != 'DELETED' LIMIT 1");
+                    $checkStmt->execute([':name' => $ledgerName]);
+                    $existingLedgerId = $checkStmt->fetchColumn();
+
+                    if (!$existingLedgerId) {
+                        $groupId = !empty($input['group_id']) ? (int)$input['group_id'] : 0;
+                        if ($groupId <= 0) {
+                            $groupStmt = $db->prepare("SELECT id FROM account_groups WHERE name LIKE '%Sundry Debtors%' LIMIT 1");
+                            $groupStmt->execute();
+                            $groupId = (int)($groupStmt->fetchColumn() ?: 1);
+                        }
+
+                        $code = \Models\Ledger::nextCode();
+                        if ($hasObDate) {
+                            $ins = $db->prepare("
+                                INSERT INTO ledgers (ledger_code, ledger_name, group_id, opening_balance, opening_balance_type, opening_balance_date, status, account_ref_id, created_at, updated_at)
+                                VALUES (:code, :name, :gid, :ob, :obt, :obd, 'ACTIVE', NULL, NOW(), NOW())
+                            ");
+                            $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId, ':ob' => $obAmount, ':obt' => $obTypeDb, ':obd' => $obDate]);
+                        } else {
+                            $ins = $db->prepare("
+                                INSERT INTO ledgers (ledger_code, ledger_name, group_id, opening_balance, opening_balance_type, status, account_ref_id, created_at, updated_at)
+                                VALUES (:code, :name, :gid, :ob, :obt, 'ACTIVE', NULL, NOW(), NOW())
+                            ");
+                            $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId, ':ob' => $obAmount, ':obt' => $obTypeDb]);
+                        }
+                    }
                 }
-
-                $code = \Models\Ledger::nextCode();
-                $ins = $db->prepare("
-                    INSERT INTO ledgers (ledger_code, ledger_name, group_id, opening_balance, opening_balance_type, status, account_ref_id, created_at, updated_at)
-                    VALUES (:code, :name, :gid, 0, 'NIL', 'ACTIVE', NULL, NOW(), NOW())
-                ");
-                $ins->execute([':code' => $code, ':name' => $ledgerName, ':gid' => $groupId]);
             }
 
             $db->commit();
@@ -516,22 +586,98 @@ class Customer {
                 ':LeaveBlank'  => (int)$normalized['LeaveBlank'],
             ]);
 
-            // Update linked ledger name / group_id if changed (match by old ledger_name so we never collide with accounts.id)
+            // Update linked ledger name / group_id / opening balance if changed
             $oldName = $existing['Name'];
             $newName = $normalized['Name'];
             $newGroupId = !empty($input['group_id']) ? (int)$input['group_id'] : 0;
-            if ($oldName !== $newName || $newGroupId > 0) {
-                $ledgerStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :old_name AND account_ref_id IS NULL AND status != 'DELETED' LIMIT 1");
-                $ledgerStmt->execute([':old_name' => $oldName]);
-                $existingLedgerId = $ledgerStmt->fetchColumn();
+            $hasObField = array_key_exists('OpeningBalance', $input) || array_key_exists('opening_balance', $input)
+                || array_key_exists('OpeningBalanceType', $input) || array_key_exists('opening_balance_type', $input)
+                || array_key_exists('OpeningBalanceDate', $input) || array_key_exists('opening_balance_date', $input);
 
-                if ($existingLedgerId) {
-                    if ($newGroupId > 0) {
-                        $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name, group_id = :gid, updated_at = NOW() WHERE id = :lid");
-                        $ledgerUpdate->execute([':name' => $newName, ':gid' => $newGroupId, ':lid' => $existingLedgerId]);
-                    } else {
-                        $ledgerUpdate = $db->prepare("UPDATE ledgers SET ledger_name = :name, updated_at = NOW() WHERE id = :lid");
-                        $ledgerUpdate->execute([':name' => $newName, ':lid' => $existingLedgerId]);
+            if (($oldName !== $newName || $newGroupId > 0 || $hasObField) && $newName !== '') {
+                $isJwerpLedgers = (bool)$db->query("SHOW COLUMNS FROM ledgers LIKE 'account_group_id'")->fetchColumn();
+                $hasObDate = (bool)$db->query("SHOW COLUMNS FROM ledgers LIKE 'opening_balance_date'")->fetchColumn();
+
+                $obAmount = max(0.0, (float)($input['OpeningBalance'] ?? $input['opening_balance'] ?? ($existing['opening_balance'] ?? 0)));
+                $obTypeRaw = strtoupper(trim((string)($input['OpeningBalanceType'] ?? $input['opening_balance_type'] ?? ($existing['opening_balance_type'] ?? 'DR'))));
+                $obType = in_array($obTypeRaw, ['DR', 'CR'], true) ? $obTypeRaw : 'DR';
+                $obTypeDb = $obAmount > 0 ? $obType : 'NIL';
+                $obDateRaw = trim((string)($input['OpeningBalanceDate'] ?? $input['opening_balance_date'] ?? ($existing['opening_balance_date'] ?? '')));
+                $obDate = ($obDateRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $obDateRaw)) ? $obDateRaw : null;
+
+                if ($isJwerpLedgers) {
+                    $ledgerStmt = $db->prepare("SELECT id FROM ledgers WHERE name = :old_name AND is_active = 1 LIMIT 1");
+                    $ledgerStmt->execute([':old_name' => $oldName]);
+                    $existingLedgerId = $ledgerStmt->fetchColumn();
+
+                    if ($existingLedgerId) {
+                        $sets = ["name = :name", "updated_at = NOW()"];
+                        $lParams = [':name' => $newName, ':lid' => $existingLedgerId];
+                        if ($newGroupId > 0) {
+                            $sets[] = "account_group_id = :gid";
+                            $lParams[':gid'] = $newGroupId;
+                        }
+                        if ($hasObField) {
+                            $sets[] = "opening_balance = :ob";
+                            $sets[] = "opening_balance_type = :obt";
+                            $lParams[':ob'] = $obAmount;
+                            $lParams[':obt'] = $obType;
+                            if ($hasObDate) {
+                                $sets[] = "opening_balance_date = :obd";
+                                $lParams[':obd'] = $obDate;
+                            }
+                        }
+                        $ledgerUpdate = $db->prepare("UPDATE ledgers SET " . implode(', ', $sets) . " WHERE id = :lid");
+                        $ledgerUpdate->execute($lParams);
+                    } elseif ($hasObField || $newGroupId > 0) {
+                        $gid = $newGroupId > 0 ? $newGroupId : (int)($db->query("SELECT id FROM account_groups WHERE name LIKE '%Sundry Debtors%' LIMIT 1")->fetchColumn() ?: 3);
+                        $code = \Models\Ledger::nextCode();
+                        $ins = $db->prepare("
+                            INSERT INTO ledgers (company_id, code, name, account_group_id, party_type, opening_balance, opening_balance_type, is_active, created_at, updated_at)
+                            VALUES (1, :code, :name, :gid, 'CUSTOMER', :ob, :obt, 1, NOW(), NOW())
+                        ");
+                        $ins->execute([':code' => $code, ':name' => $newName, ':gid' => $gid, ':ob' => $obAmount, ':obt' => $obType]);
+                    }
+                } else {
+                    $ledgerStmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :old_name AND account_ref_id IS NULL AND status != 'DELETED' LIMIT 1");
+                    $ledgerStmt->execute([':old_name' => $oldName]);
+                    $existingLedgerId = $ledgerStmt->fetchColumn();
+
+                    if ($existingLedgerId) {
+                        $sets = ["ledger_name = :name", "updated_at = NOW()"];
+                        $lParams = [':name' => $newName, ':lid' => $existingLedgerId];
+                        if ($newGroupId > 0) {
+                            $sets[] = "group_id = :gid";
+                            $lParams[':gid'] = $newGroupId;
+                        }
+                        if ($hasObField) {
+                            $sets[] = "opening_balance = :ob";
+                            $sets[] = "opening_balance_type = :obt";
+                            $lParams[':ob'] = $obAmount;
+                            $lParams[':obt'] = $obTypeDb;
+                            if ($hasObDate) {
+                                $sets[] = "opening_balance_date = :obd";
+                                $lParams[':obd'] = $obDate;
+                            }
+                        }
+                        $ledgerUpdate = $db->prepare("UPDATE ledgers SET " . implode(', ', $sets) . " WHERE id = :lid");
+                        $ledgerUpdate->execute($lParams);
+                    } elseif ($hasObField || $newGroupId > 0) {
+                        $gid = $newGroupId > 0 ? $newGroupId : (int)($db->query("SELECT id FROM account_groups WHERE name LIKE '%Sundry Debtors%' LIMIT 1")->fetchColumn() ?: 1);
+                        $code = \Models\Ledger::nextCode();
+                        if ($hasObDate) {
+                            $ins = $db->prepare("
+                                INSERT INTO ledgers (ledger_code, ledger_name, group_id, opening_balance, opening_balance_type, opening_balance_date, status, account_ref_id, created_at, updated_at)
+                                VALUES (:code, :name, :gid, :ob, :obt, :obd, 'ACTIVE', NULL, NOW(), NOW())
+                            ");
+                            $ins->execute([':code' => $code, ':name' => $newName, ':gid' => $gid, ':ob' => $obAmount, ':obt' => $obTypeDb, ':obd' => $obDate]);
+                        } else {
+                            $ins = $db->prepare("
+                                INSERT INTO ledgers (ledger_code, ledger_name, group_id, opening_balance, opening_balance_type, status, account_ref_id, created_at, updated_at)
+                                VALUES (:code, :name, :gid, :ob, :obt, 'ACTIVE', NULL, NOW(), NOW())
+                            ");
+                            $ins->execute([':code' => $code, ':name' => $newName, ':gid' => $gid, ':ob' => $obAmount, ':obt' => $obTypeDb]);
+                        }
                     }
                 }
             }

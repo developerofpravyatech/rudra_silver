@@ -71,6 +71,17 @@ class Ledger {
 
     public static function getById(int $id): ?array {
         $db = Database::getConnection();
+        if (self::usesJwerpLedgerSchema($db)) {
+            $stmt = $db->prepare("
+                SELECT l.*, l.code AS ledger_code, l.name AS ledger_name,
+                       l.account_group_id AS group_id, ag.name AS group_name, ag.nature AS group_nature
+                FROM ledgers l
+                LEFT JOIN account_groups ag ON ag.id = l.account_group_id
+                WHERE l.id = :id
+            ");
+            $stmt->execute(['id' => $id]);
+            return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
         $stmt = $db->prepare("
             SELECT l.*, ag.name AS group_name, ag.nature AS group_nature
             FROM ledgers l
@@ -219,8 +230,36 @@ class Ledger {
         return $stmt->rowCount() > 0;
     }
 
+    private static function usesJwerpLedgerSchema(PDO $db): bool {
+        static $cached = null;
+        if ($cached === null) {
+            $cols = $db->query('SHOW COLUMNS FROM ledgers')->fetchAll(PDO::FETCH_COLUMN);
+            $cached = in_array('account_group_id', $cols, true) && in_array('current_balance', $cols, true);
+        }
+        return $cached;
+    }
+
     public static function getAllForDropdown(): array {
         $db = Database::getConnection();
+        if (self::usesJwerpLedgerSchema($db)) {
+            return $db->query("
+                SELECT l.id, l.code AS ledger_code, l.name AS ledger_name,
+                       l.account_group_id AS group_id, ag.name AS group_name, ag.nature,
+                       l.party_type, l.opening_balance, l.opening_balance_type,
+                       l.current_balance AS account_balance_inr,
+                       0 AS account_fine_gold,
+                       COALESCE(l.opening_fine_weight, 0) AS account_fine_silver,
+                       COALESCE(c.id, s.id, NULL) AS account_ref_id,
+                       COALESCE(c.city, s.city, '') AS city,
+                       COALESCE(c.mobile, s.mobile, '') AS mobile
+                FROM ledgers l
+                LEFT JOIN account_groups ag ON ag.id = l.account_group_id
+                LEFT JOIN customers c ON c.ledger_id = l.id AND c.deleted_at IS NULL
+                LEFT JOIN suppliers s ON s.ledger_id = l.id AND s.deleted_at IS NULL
+                WHERE l.is_active = 1
+                ORDER BY l.name ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+        }
         return $db->query("
             SELECT l.id, l.ledger_code, l.ledger_name, l.group_id, ag.name AS group_name, ag.nature,
                    l.account_ref_id, l.city, l.mobile,
@@ -237,11 +276,36 @@ class Ledger {
 
     /**
      * Fetch eligible Purchase Party ledgers (Suppliers, Karigars, Old Silver suppliers)
-     * without loading Customer Master records. Syncs any unlinked active SUPPLIER/KARIGAR
-     * accounts into `ledgers` without creating duplicates.
+     * without loading Customer Master records.
      */
     public static function getPurchasePartiesForDropdown(): array {
         $db = Database::getConnection();
+        if (self::usesJwerpLedgerSchema($db)) {
+            return $db->query("
+                SELECT l.id, l.code AS ledger_code, l.name AS ledger_name,
+                       l.account_group_id AS group_id, ag.name AS group_name, ag.nature,
+                       l.party_type, l.opening_balance, l.opening_balance_type,
+                       l.current_balance AS account_balance_inr,
+                       0 AS account_fine_gold,
+                       COALESCE(l.opening_fine_weight, 0) AS account_fine_silver,
+                       s.id AS account_ref_id,
+                       COALESCE(s.city, '') AS city,
+                       COALESCE(s.mobile, '') AS mobile
+                FROM ledgers l
+                LEFT JOIN account_groups ag ON ag.id = l.account_group_id
+                LEFT JOIN suppliers s ON s.ledger_id = l.id AND s.deleted_at IS NULL
+                WHERE l.is_active = 1
+                  AND (
+                      l.party_type IN ('SUPPLIER', 'KARIGAR')
+                      OR LOWER(COALESCE(ag.name, '')) LIKE '%supplier%'
+                      OR LOWER(COALESCE(ag.name, '')) LIKE '%creditor%'
+                      OR LOWER(COALESCE(ag.name, '')) LIKE '%karigar%'
+                      OR LOWER(COALESCE(ag.name, '')) LIKE '%artisan%'
+                      OR LOWER(COALESCE(ag.name, '')) LIKE '%old silver%'
+                  )
+                ORDER BY l.name ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+        }
         $unsynced = $db->query("
             SELECT a.id
             FROM accounts a
@@ -282,6 +346,52 @@ class Ledger {
 
     public static function getBalance(int $ledgerId, ?string $asOnDate = null, ?int $excludeVoucherId = null): array {
         $db = Database::getConnection();
+        if (self::usesJwerpLedgerSchema($db)) {
+            $lStmt = $db->prepare("SELECT opening_balance, opening_balance_type, opening_fine_weight, opening_fine_type, current_balance FROM ledgers WHERE id = :id LIMIT 1");
+            $lStmt->execute(['id' => $ledgerId]);
+            $meta = $lStmt->fetch(PDO::FETCH_ASSOC);
+            $ob = (float)($meta['opening_balance'] ?? 0);
+            $obType = strtoupper((string)($meta['opening_balance_type'] ?? 'DR'));
+            $dr = $obType === 'DR' ? $ob : 0.0;
+            $cr = $obType === 'CR' ? $ob : 0.0;
+            $fine = (float)($meta['opening_fine_weight'] ?? 0);
+            $fineType = strtoupper((string)($meta['opening_fine_type'] ?? 'DR'));
+            $fineSilver = $fineType === 'CR' ? -$fine : $fine;
+
+            $where = "ve.ledger_id = :id AND v.status = 'POSTED'";
+            $params = ['id' => $ledgerId];
+            if ($asOnDate) {
+                $where .= ' AND v.voucher_date <= :date';
+                $params['date'] = $asOnDate;
+            }
+            if ($excludeVoucherId && $excludeVoucherId > 0) {
+                $where .= ' AND v.id != :exclude_vid';
+                $params['exclude_vid'] = $excludeVoucherId;
+            }
+            $row = $db->prepare("
+                SELECT COALESCE(SUM(ve.debit_amount), 0) AS total_dr,
+                       COALESCE(SUM(ve.credit_amount), 0) AS total_cr,
+                       COALESCE(SUM(ve.fine_weight_dr - ve.fine_weight_cr), 0) AS fine_delta
+                FROM voucher_entries ve
+                JOIN vouchers v ON v.id = ve.voucher_id
+                WHERE $where
+            ");
+            $row->execute($params);
+            $data = $row->fetch(PDO::FETCH_ASSOC);
+            $dr += (float)($data['total_dr'] ?? 0);
+            $cr += (float)($data['total_cr'] ?? 0);
+            $fineSilver += (float)($data['fine_delta'] ?? 0);
+            $balance = $dr - $cr;
+            return [
+                'ledger_id'    => $ledgerId,
+                'total_debit'  => round($dr, 2),
+                'total_credit' => round($cr, 2),
+                'balance'      => round(abs($balance), 2),
+                'balance_type' => $balance >= 0 ? 'DR' : 'CR',
+                'fine_gold'    => 0.0,
+                'fine_silver'  => round($fineSilver, 3),
+            ];
+        }
         $where = 'ledger_id = :id';
         $params = ['id' => $ledgerId];
         if ($asOnDate) {
@@ -348,6 +458,94 @@ class Ledger {
         $ledger = self::getById($ledgerId);
         if (!$ledger) {
             throw new Exception('Ledger not found');
+        }
+
+        if (self::usesJwerpLedgerSchema($db)) {
+            $ob = (float)($ledger['opening_balance'] ?? 0);
+            $obType = strtoupper((string)($ledger['opening_balance_type'] ?? 'DR'));
+            $bfAmount = $obType === 'CR' ? -$ob : $ob;
+            $fine = (float)($ledger['opening_fine_weight'] ?? 0);
+            $fineType = strtoupper((string)($ledger['opening_fine_type'] ?? 'DR'));
+            $bfSilver = $fineType === 'CR' ? -$fine : $fine;
+
+            if ($from) {
+                $pStmt = $db->prepare("
+                    SELECT COALESCE(SUM(ve.debit_amount - ve.credit_amount), 0) AS net_amt,
+                           COALESCE(SUM(ve.fine_weight_dr - ve.fine_weight_cr), 0) AS net_fine
+                    FROM voucher_entries ve
+                    JOIN vouchers v ON v.id = ve.voucher_id
+                    WHERE ve.ledger_id = :id AND v.status = 'POSTED' AND v.voucher_date < :from
+                ");
+                $pStmt->execute(['id' => $ledgerId, 'from' => $from]);
+                $pr = $pStmt->fetch(PDO::FETCH_ASSOC);
+                $bfAmount += (float)($pr['net_amt'] ?? 0);
+                $bfSilver += (float)($pr['net_fine'] ?? 0);
+            }
+
+            $entries = [];
+            if (abs($bfAmount) > 0.001 || abs($bfSilver) > 0.0001) {
+                $entries[] = [
+                    'id' => 0,
+                    'ledger_id' => $ledgerId,
+                    'voucher_id' => null,
+                    'reference_type' => 'OPENING',
+                    'reference_id' => null,
+                    'voucher_type' => 'OPENING',
+                    'voucher_no' => 'OB',
+                    'series' => '',
+                    'reference_no' => 'Opening',
+                    'posting_date' => $from ?: date('Y-m-d'),
+                    'narration' => 'Opening Balance',
+                    'is_opening' => 1,
+                    'debit' => $bfAmount >= 0 ? round($bfAmount, 2) : 0.0,
+                    'credit' => $bfAmount < 0 ? round(abs($bfAmount), 2) : 0.0,
+                    'gold_fine_dr' => 0.0,
+                    'gold_fine_cr' => 0.0,
+                    'silver_fine_dr' => $bfSilver >= 0 ? round($bfSilver, 3) : 0.0,
+                    'silver_fine_cr' => $bfSilver < 0 ? round(abs($bfSilver), 3) : 0.0,
+                ];
+            }
+
+            $where = "ve.ledger_id = :id AND v.status = 'POSTED'";
+            $params = ['id' => $ledgerId];
+            if ($from) { $where .= ' AND v.voucher_date >= :from'; $params['from'] = $from; }
+            if ($to) { $where .= ' AND v.voucher_date <= :to'; $params['to'] = $to; }
+
+            $stmt = $db->prepare("
+                SELECT ve.id, ve.voucher_id, ve.debit_amount, ve.credit_amount, ve.fine_weight_dr, ve.fine_weight_cr, ve.line_narration,
+                       v.voucher_number, v.voucher_date, v.voucher_type, v.reference_type, v.reference_id, v.reference_no, v.narration
+                FROM voucher_entries ve
+                JOIN vouchers v ON v.id = ve.voucher_id
+                WHERE $where
+                ORDER BY v.voucher_date ASC, v.id ASC, ve.id ASC
+            ");
+            $stmt->execute($params);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $entries[] = [
+                    'id' => (int)$r['id'],
+                    'ledger_id' => $ledgerId,
+                    'voucher_id' => (int)$r['voucher_id'],
+                    'reference_type' => $r['reference_type'] ?: $r['voucher_type'],
+                    'reference_id' => $r['reference_id'] ? (int)$r['reference_id'] : null,
+                    'voucher_type' => $r['voucher_type'],
+                    'voucher_no' => $r['voucher_number'],
+                    'series' => '',
+                    'reference_no' => $r['reference_no'] ?: $r['voucher_number'],
+                    'posting_date' => $r['voucher_date'],
+                    'narration' => $r['line_narration'] ?: $r['narration'],
+                    'is_opening' => 0,
+                    'debit' => round((float)$r['debit_amount'], 2),
+                    'credit' => round((float)$r['credit_amount'], 2),
+                    'gold_fine_dr' => 0.0,
+                    'gold_fine_cr' => 0.0,
+                    'silver_fine_dr' => round((float)$r['fine_weight_dr'], 3),
+                    'silver_fine_cr' => round((float)$r['fine_weight_cr'], 3),
+                ];
+            }
+            return [
+                'ledger' => $ledger,
+                'entries' => $entries,
+            ];
         }
 
         // Check if any opening posting exists in ledger_postings

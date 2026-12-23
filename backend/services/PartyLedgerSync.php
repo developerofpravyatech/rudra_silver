@@ -141,6 +141,34 @@ class PartyLedgerSync {
      */
     public static function getSystemLedger(string $ledgerName, string $groupName, string $nature = 'INCOME'): int {
         $db = Database::getConnection();
+        $cols = $db->query('SHOW COLUMNS FROM ledgers')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array('account_group_id', $cols, true) && in_array('name', $cols, true)) {
+            $stmt = $db->prepare("SELECT id FROM ledgers WHERE LOWER(name) = LOWER(:name) AND is_active = 1 LIMIT 1");
+            $stmt->execute(['name' => $ledgerName]);
+            $id = $stmt->fetchColumn();
+            if ($id) return (int)$id;
+
+            $gStmt = $db->prepare("SELECT id FROM account_groups WHERE LOWER(name) LIKE LOWER(:gname) LIMIT 1");
+            $gStmt->execute(['gname' => '%' . $groupName . '%']);
+            $groupId = (int)($gStmt->fetchColumn() ?: 0);
+            if ($groupId > 0) {
+                $byGrp = $db->prepare("SELECT id FROM ledgers WHERE account_group_id = :gid AND is_active = 1 ORDER BY is_system DESC, id ASC LIMIT 1");
+                $byGrp->execute(['gid' => $groupId]);
+                $gLedger = $byGrp->fetchColumn();
+                if ($gLedger) return (int)$gLedger;
+            } else {
+                $db->prepare("INSERT INTO account_groups (name, nature) VALUES (:n, :nat)")
+                   ->execute(['n' => $groupName, 'nat' => $nature]);
+                $groupId = (int)$db->lastInsertId();
+            }
+
+            $code = 'SYS-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $ledgerName), 0, 6)) . '-' . random_int(10, 99);
+            $db->prepare("
+                INSERT INTO ledgers (company_id, code, name, account_group_id, party_type, opening_balance, opening_balance_type, current_balance, is_system, is_active, created_at, updated_at)
+                VALUES (1, :code, :name, :gid, 'GENERAL', 0, 'DR', 0, 1, 1, NOW(), NOW())
+            ")->execute(['code' => $code, 'name' => $ledgerName, 'gid' => $groupId]);
+            return (int)$db->lastInsertId();
+        }
         $stmt = $db->prepare("SELECT id FROM ledgers WHERE ledger_name = :name AND status != 'DELETED' LIMIT 1");
         $stmt->execute(['name' => $ledgerName]);
         $id = $stmt->fetchColumn();

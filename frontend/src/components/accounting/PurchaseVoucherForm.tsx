@@ -109,7 +109,7 @@ export interface PurchaseItemRow {
   dia_wt: string;
   stn_wt: string;
   labour: string;
-  labour_on: 'PER_GRAM_NET' | 'PER_GRAM_GROSS' | 'PER_PIECE' | 'PERCENTAGE';
+  labour_on: 'PER_GRAM_NET' | 'PER_GRAM_GROSS' | 'PER_GRAM_FINE' | 'PER_PIECE' | 'FIXED' | 'PERCENTAGE';
   other: string;
   fine_weight: string;
   total_amount: string;
@@ -154,6 +154,16 @@ const createBlankPurchaseItem = (defaultUnit = 'GM', type = 'P'): PurchaseItemRo
   total_amount: '0.00',
 });
 
+const normalizeLabourOn = (val?: string | null): PurchaseItemRow['labour_on'] => {
+  const up = String(val || 'PER_GRAM_NET').toUpperCase().trim();
+  if (up === 'GROSS_WT' || up === 'PER_GRAM_GROSS') return 'PER_GRAM_GROSS';
+  if (up === 'FINE_WT' || up === 'PER_GRAM_FINE') return 'PER_GRAM_FINE';
+  if (up === 'PIECE' || up === 'PER_PIECE') return 'PER_PIECE';
+  if (up === 'FIXED') return 'FIXED';
+  if (up === 'PERCENTAGE') return 'PERCENTAGE';
+  return 'PER_GRAM_NET';
+};
+
 const computePurchaseAmounts = (row: PurchaseItemRow) => {
   const gr = parseFloat(row.gross_weight) || 0;
   const less = parseFloat(row.less_weight) || 0;
@@ -168,12 +178,15 @@ const computePurchaseAmounts = (row: PurchaseItemRow) => {
   const metalAmt = fine * (rate / 1000);
   const labourRate = parseFloat(row.labour) || 0;
   const pcs = parseInt(row.pieces || '1', 10) || 1;
-  // Weight-based labour rate is a per-gram rate applied directly to weight (old-software convention).
-  const labourRatePerGram = labourRate;
+  // Weight-based labour rate (Wt, Gr.Wt, Fine) is entered per kg (old-software convention); convert to per gram.
+  const labourRatePerGram = labourRate / 1000;
+  const mode = normalizeLabourOn(row.labour_on);
   let labourAmt = 0;
-  if (row.labour_on === 'PER_GRAM_GROSS') labourAmt = gr * labourRatePerGram;
-  else if (row.labour_on === 'PER_PIECE') labourAmt = pcs * labourRate;
-  else if (row.labour_on === 'PERCENTAGE') labourAmt = (metalAmt * labourRate) / 100;
+  if (mode === 'PER_GRAM_GROSS') labourAmt = gr * labourRatePerGram;
+  else if (mode === 'PER_GRAM_FINE') labourAmt = fine * labourRatePerGram;
+  else if (mode === 'PER_PIECE') labourAmt = pcs * labourRate;
+  else if (mode === 'FIXED') labourAmt = labourRate;
+  else if (mode === 'PERCENTAGE') labourAmt = (metalAmt * labourRate) / 100;
   else labourAmt = net * labourRatePerGram;
   const otherAmt = parseFloat(row.other) || 0;
   // Legacy rule: row Total is rounded to a whole number per row.
@@ -645,7 +658,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
             dia_wt: Number(it.diamond_weight || 0).toFixed(3),
             stn_wt: Number(it.stone_weight || 0).toFixed(3),
             labour: Number(it.labour_rate || 0).toFixed(2),
-            labour_on: (it.labour_on || 'PER_GRAM_NET') as PurchaseItemRow['labour_on'],
+            labour_on: normalizeLabourOn(it.labour_on),
             other: Number(it.other_amount || 0).toFixed(2),
             fine_weight: Number(it.fine_weight || 0).toFixed(3),
             total_amount: Number(it.total_item_amount || 0).toFixed(2),
@@ -845,6 +858,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           tunch: item?.tunch !== undefined && item?.tunch !== null ? Number(item.tunch).toFixed(2) : row.tunch,
           wastage: item?.default_wastage !== undefined && item?.default_wastage !== null ? Number(item.default_wastage).toFixed(2) : row.wastage,
           labour: item?.default_labour_rate !== undefined && item?.default_labour_rate !== null ? Number(item.default_labour_rate).toFixed(2) : row.labour,
+          labour_on: (item as any)?.labour_type ? normalizeLabourOn((item as any).labour_type) : row.labour_on,
         });
       })
     );
@@ -907,7 +921,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   // Labour / metal amounts derived from the same per-row computation used for the row Total.
   const itemLabourAmtTotal = purchaseItems.reduce((s, r) => s + computePurchaseAmounts(r).labourAmt, 0);
   const itemMetalAmtTotal = purchaseItems.reduce((s, r) => s + computePurchaseAmounts(r).metalAmt, 0);
-  const itemMetalValueTotal = Math.max(0, itemAmountTotal - itemLabourTotal - itemOtherTotal);
+  const itemMetalValueTotal = Math.max(0, itemAmountTotal - itemLabourAmtTotal - itemOtherTotal);
 
   const itemGoldGross = purchaseItems
     .filter((r) => {
@@ -2170,8 +2184,11 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                         <select value={it.labour_on} onChange={(e) => handlePurchaseItemField(idx, 'labour_on', e.target.value)}
                           className="w-full h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
                           <option value="PER_GRAM_NET">Wt</option>
-                          <option value="PER_GRAM_GROSS">GM</option>
-                          <option value="PER_PIECE">PC</option>
+                          <option value="PER_GRAM_GROSS">Gr.Wt</option>
+                          <option value="PER_GRAM_FINE">Fine</option>
+                          <option value="PER_PIECE">Pc</option>
+                          <option value="FIXED">Fix</option>
+                          <option value="PERCENTAGE">%</option>
                         </select>
                       </td>
                       <td className="px-1.5 py-2">
@@ -2527,7 +2544,6 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         />
 
         <PurchasePaymentModal
-          hideAccount={!isSale}
           isOpen={paymentModalOpen}
           paymentModes={paymentModes}
           ledgerOptions={ledgerOptions}
@@ -2578,7 +2594,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
           ledgerOptions={ledgerOptions}
           billAmount={grossVoucherTotal}
           metalValue={itemMetalValueTotal}
-          labourTotal={itemLabourTotal}
+          labourTotal={itemLabourAmtTotal}
           netWeight={itemNetTotal}
           initial={adjustments.find((a) => a.adj_category === 'COMMISSION') || null}
           onSave={(item) => {

@@ -29,8 +29,13 @@ class DashboardController {
             $metalStockVal  = (float)$db->query("SELECT COALESCE(SUM(total), 0) FROM metal_stock")->fetchColumn();
             $totalStockValue = $stockStatusVal + $metalStockVal;
 
-            // 2. Total Invoices (vouchers SALE + sale_register)
-            $vSaleCnt = (int)$db->query("SELECT COUNT(id) FROM vouchers WHERE voucher_type='SALE' AND deleted_at IS NULL")->fetchColumn();
+            // 2. Total Invoices (vouchers SALE/SALES + sale_register)
+            $vCols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+            $hasLegacyV = in_array('deleted_at', $vCols, true) && in_array('net_amount', $vCols, true);
+            $vSaleWhere = $hasLegacyV ? "voucher_type='SALE' AND deleted_at IS NULL" : "voucher_type IN ('SALE','SALES') AND status != 'CANCELLED'";
+            $vAmtCol = $hasLegacyV ? 'net_amount' : 'total_debit';
+
+            $vSaleCnt = (int)$db->query("SELECT COUNT(id) FROM vouchers WHERE {$vSaleWhere}")->fetchColumn();
             $srSaleCnt = (int)$db->query("SELECT COUNT(id) FROM sale_register WHERE deleted_at IS NULL")->fetchColumn();
             $totalInvoices = $vSaleCnt + $srSaleCnt;
 
@@ -38,7 +43,7 @@ class DashboardController {
             $bullionWt = (float)$db->query("SELECT COALESCE(SUM(COALESCE(fine_cr, 0)) - SUM(COALESCE(fine_dr, 0)), 0) FROM silver_bullion")->fetchColumn();
 
             // 4. Today's sales (for pct/overview)
-            $stmt = $db->prepare("SELECT COALESCE(SUM(net_amount),0) AS total, COUNT(id) AS cnt FROM vouchers WHERE voucher_type='SALE' AND deleted_at IS NULL AND voucher_date=:d");
+            $stmt = $db->prepare("SELECT COALESCE(SUM({$vAmtCol}),0) AS total, COUNT(id) AS cnt FROM vouchers WHERE {$vSaleWhere} AND voucher_date=:d");
             $stmt->execute(['d' => $today]);
             $todayRow = $stmt->fetch(PDO::FETCH_ASSOC);
             $stmt->execute(['d' => $yesterday]);
@@ -53,11 +58,12 @@ class DashboardController {
             $countPct = $yestCount > 0 ? (($todayCount - $yestCount) / $yestCount) * 100 : 0;
 
             // Silver sold (fine weight)
+            $vJoinCond = $hasLegacyV ? "v.voucher_type='SALE' AND v.deleted_at IS NULL" : "v.voucher_type IN ('SALE','SALES') AND v.status != 'CANCELLED'";
             $stmt = $db->prepare("
                 SELECT COALESCE(SUM(vi.fine_weight),0) AS w
                 FROM voucher_items vi
                 JOIN vouchers v ON v.id = vi.voucher_id
-                WHERE v.voucher_type='SALE' AND v.deleted_at IS NULL AND v.voucher_date=:d
+                WHERE {$vJoinCond} AND v.voucher_date=:d
             ");
             $stmt->execute(['d' => $today]);
             $todaySilver = (float)$stmt->fetchColumn();
@@ -94,14 +100,16 @@ class DashboardController {
         $db = \Config\Database::getConnection();
 
         try {
+            $vCols = $db->query('SHOW COLUMNS FROM vouchers')->fetchAll(PDO::FETCH_COLUMN);
+            $vAmtCol = in_array('net_amount', $vCols, true) ? 'v.net_amount' : 'v.total_debit';
             if ($range === 'today') {
                 $sql = "
                     SELECT HOUR(v.created_at) AS bucket,
-                           SUM(v.net_amount) AS total,
+                           SUM({$vAmtCol}) AS total,
                            COALESCE(SUM(ps.amount), 0) AS paid
                     FROM vouchers v
                     LEFT JOIN payment_splits ps ON ps.voucher_id = v.id
-                    WHERE v.voucher_type = 'SALE'
+                    WHERE v.voucher_type IN ('SALE','SALES')
                       AND v.voucher_date = CURDATE()
                     GROUP BY HOUR(v.created_at)
                     ORDER BY bucket ASC
@@ -121,11 +129,11 @@ class DashboardController {
                 $days = $range === '30days' ? 30 : 7;
                 $sql = "
                     SELECT v.voucher_date AS bucket,
-                           SUM(v.net_amount) AS total,
+                           SUM({$vAmtCol}) AS total,
                            COALESCE(SUM(ps.amount), 0) AS paid
                     FROM vouchers v
                     LEFT JOIN payment_splits ps ON ps.voucher_id = v.id
-                    WHERE v.voucher_type = 'SALE'
+                    WHERE v.voucher_type IN ('SALE','SALES')
                       AND v.voucher_date >= DATE_SUB(CURDATE(), INTERVAL :days DAY)
                     GROUP BY v.voucher_date
                     ORDER BY v.voucher_date ASC

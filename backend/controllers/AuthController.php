@@ -131,7 +131,7 @@ class AuthController {
         $token = JWT::encode($payload, $secret, $expiryMinutes);
 
         // Sanitize returned user object
-        unset($user['hashed_password']);
+        unset($user['hashed_password'], $user['password_hash']);
         $user['id'] = (int)$user['id'];
         $user['is_active'] = (bool)$user['is_active'];
 

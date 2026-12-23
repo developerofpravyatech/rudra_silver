@@ -83,10 +83,6 @@ class CustomerController {
         try {
             $body = Validator::getJsonBody();
 
-            if (empty($body['Name']) && empty($body['name'])) {
-                Response::error('Customer Name is required.', 422, ['errors' => ['Name' => 'Customer Name is required.']]);
-            }
-
             $newCustomer = Customer::create($body);
             Response::json($newCustomer, 201);
         } catch (Exception $e) {

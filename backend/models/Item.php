@@ -21,6 +21,56 @@ class Item {
      */
     public static function paginate(array $filters = [], int $page = 1, int $limit = 20): array {
         $db = Database::getConnection();
+        $itemCols = $db->query('SHOW COLUMNS FROM items')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array('item_name', $itemCols, true) && in_array('item_code', $itemCols, true)) {
+            $where = ['i.deleted_at IS NULL'];
+            $params = [];
+            if (!empty($filters['search'])) {
+                $s = '%' . trim((string)$filters['search']) . '%';
+                $where[] = '(i.item_name LIKE :s1 OR i.item_code LIKE :s2 OR i.hsn_code LIKE :s3)';
+                $params['s1'] = $s;
+                $params['s2'] = $s;
+                $params['s3'] = $s;
+            }
+            if (isset($filters['is_active']) && $filters['is_active'] !== '' && $filters['is_active'] !== 'all') {
+                $where[] = 'i.is_active = :act';
+                $params['act'] = (int)$filters['is_active'];
+            }
+            $whereSql = implode(' AND ', $where);
+            $cnt = $db->prepare("SELECT COUNT(*) FROM items i WHERE {$whereSql}");
+            $cnt->execute($params);
+            $total = (int)$cnt->fetchColumn();
+            $offset = ($page - 1) * $limit;
+            $stmt = $db->prepare("
+                SELECT i.id, i.item_code AS code, i.item_name AS name,
+                       c.name AS category_name, i.category_id, m.name AS metal_type,
+                       i.purity_percent AS tunch, i.wastage_percent AS default_wastage,
+                       i.labour_rate AS default_labour_rate, i.making_charges,
+                       i.making_charge_type AS labour_type, i.hsn_code, i.gst_rate,
+                       i.unit_id, u.code AS unit_code, u.short_name AS unit_short,
+                       i.current_qty, i.current_gross_weight, i.current_net_weight, i.current_fine_weight,
+                       i.purchase_rate, i.sales_rate, i.is_active, i.created_at, i.updated_at
+                FROM items i
+                LEFT JOIN categories c ON c.id = i.category_id
+                LEFT JOIN metals m ON m.id = i.metal_id
+                LEFT JOIN units u ON u.id = i.unit_id
+                WHERE {$whereSql}
+                ORDER BY i.item_name ASC
+                LIMIT :limit OFFSET :offset
+            ");
+            foreach ($params as $k => $v) $stmt->bindValue(':' . $k, $v);
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return [
+                'items'       => $rows,
+                'total'       => $total,
+                'page'        => $page,
+                'limit'       => $limit,
+                'total_pages' => (int)ceil($total / max(1, $limit)),
+            ];
+        }
         $where = ['1=1'];
         $params = [];
 
@@ -112,14 +162,21 @@ class Item {
 
         // Fetch records with joins
         $offset = max(0, ($page - 1) * $limit);
+        $hasCatMetalType = (bool)$db->query("SHOW COLUMNS FROM categories LIKE 'metal_type'")->fetchColumn();
+        $catMetalSelect = $hasCatMetalType ? 'c.metal_type AS category_metal_type' : "COALESCE(m.name, '') AS category_metal_type";
+        $catMetalJoin = $hasCatMetalType ? '' : 'LEFT JOIN metals m ON m.id = c.metal_id';
+
         $sql = "SELECT 
                     i.*,
+                    ag.name AS account_group_name,
                     c.name AS category_name,
-                    c.metal_type AS category_metal_type,
+                    {$catMetalSelect},
                     ps.name AS stamp_name,
                     ps.touch_purity AS stamp_touch_purity
                 FROM items i
+                LEFT JOIN account_groups ag ON ag.id = i.account_group_id
                 LEFT JOIN categories c ON c.id = i.category_id
+                {$catMetalJoin}
                 LEFT JOIN purity_stamps ps ON ps.id = i.default_stamp_id
                 WHERE {$whereSql}
                 ORDER BY {$orderCol} {$sortOrder}
@@ -152,14 +209,21 @@ class Item {
      */
     public static function findById(int $id): ?array {
         $db = Database::getConnection();
+        $hasCatMetalType = (bool)$db->query("SHOW COLUMNS FROM categories LIKE 'metal_type'")->fetchColumn();
+        $catMetalSelect = $hasCatMetalType ? 'c.metal_type AS category_metal_type' : "COALESCE(m.name, '') AS category_metal_type";
+        $catMetalJoin = $hasCatMetalType ? '' : 'LEFT JOIN metals m ON m.id = c.metal_id';
+
         $sql = "SELECT 
                     i.*,
+                    ag.name AS account_group_name,
                     c.name AS category_name,
-                    c.metal_type AS category_metal_type,
+                    {$catMetalSelect},
                     ps.name AS stamp_name,
                     ps.touch_purity AS stamp_touch_purity
                 FROM items i
+                LEFT JOIN account_groups ag ON ag.id = i.account_group_id
                 LEFT JOIN categories c ON c.id = i.category_id
+                {$catMetalJoin}
                 LEFT JOIN purity_stamps ps ON ps.id = i.default_stamp_id
                 WHERE i.id = :id
                 LIMIT 1";
@@ -282,21 +346,15 @@ class Item {
         $db = Database::getConnection();
 
         $name = trim($data['name'] ?? '');
-        if ($name === '') {
-            throw new Exception('Item Name is required.');
-        }
-
         $code = trim($data['code'] ?? '');
-        if ($code === '') {
-            throw new Exception('Item Code is required.');
-        }
 
-        // Validate unique code
-        if (self::findByCode($code)) {
+        // Validate unique code only when provided
+        if ($code !== '' && self::findByCode($code)) {
             throw new Exception("Item Code '{$code}' already exists. Please choose a unique code.");
         }
 
         $groupName = trim($data['group_name'] ?? '') ?: $name;
+        $accountGroupId = !empty($data['account_group_id']) ? (int)$data['account_group_id'] : null;
 
         // Category validation
         $categoryId = isset($data['category_id']) && (int)$data['category_id'] > 0 ? (int)$data['category_id'] : 1;
@@ -321,7 +379,7 @@ class Item {
         }
 
         $sql = "INSERT INTO items (
-            group_name, sgst, cgst, igst, code, category_id, name, default_stamp_id,
+            group_name, account_group_id, sgst, cgst, igst, code, category_id, name, default_stamp_id,
             default_wastage, default_labour_rate, labour_type,
             hsn_code, job_sac, gstr1_display, l_tax, c_tax, com_co, gp_percentage,
             op_value, cl_value, minimum_stock, mrp_type, value_rate, stock_method,
@@ -335,7 +393,7 @@ class Item {
             exchange_item_less_pct, exchange_labour_less_pct, exchange_diamond_less_pct, exchange_stone_less_pct, exchange_metal_by,
             polish_wt, stud_stamp, dia_rate, stn_rate, re_order_level, upload_file
         ) VALUES (
-            :group_name, :sgst, :cgst, :igst, :code, :category_id, :name, :default_stamp_id,
+            :group_name, :account_group_id, :sgst, :cgst, :igst, :code, :category_id, :name, :default_stamp_id,
             :default_wastage, :default_labour_rate, :labour_type,
             :hsn_code, :job_sac, :gstr1_display, :l_tax, :c_tax, :com_co, :gp_percentage,
             :op_value, :cl_value, :minimum_stock, :mrp_type, :value_rate, :stock_method,
@@ -353,10 +411,11 @@ class Item {
         $stmt = $db->prepare($sql);
         $stmt->execute([
             'group_name'                 => $groupName,
+            'account_group_id'           => $accountGroupId,
             'sgst'                       => (float)($data['sgst'] ?? 1.50),
             'cgst'                       => (float)($data['cgst'] ?? 1.50),
             'igst'                       => (float)($data['igst'] ?? 3.00),
-            'code'                       => $code,
+            'code'                       => $code !== '' ? $code : null,
             'category_id'                => $categoryId,
             'name'                       => $name,
             'default_stamp_id'           => $stampId,
@@ -469,7 +528,7 @@ class Item {
         }
 
         $fields = [
-            'group_name', 'sgst', 'cgst', 'igst', 'code', 'category_id', 'name', 'default_stamp_id',
+            'group_name', 'account_group_id', 'sgst', 'cgst', 'igst', 'code', 'category_id', 'name', 'default_stamp_id',
             'default_wastage', 'default_labour_rate', 'labour_type',
             'hsn_code', 'job_sac', 'gstr1_display', 'l_tax', 'c_tax', 'com_co', 'gp_percentage',
             'op_value', 'cl_value', 'minimum_stock', 'mrp_type', 'value_rate', 'stock_method',
@@ -502,8 +561,14 @@ class Item {
                     'polish_wt', 'dia_rate', 'stn_rate'
                 ], true)) {
                     $params[$field] = (float)$val;
-                } elseif ($field === 'stock_id') {
+                } elseif ($field === 'stock_id' || $field === 'account_group_id') {
                     $params[$field] = !empty($val) ? (int)$val : null;
+                } elseif ($field === 'code') {
+                    $trimmed = trim((string)$val);
+                    $params[$field] = $trimmed !== '' ? $trimmed : ($existing['code'] ?? null);
+                } elseif (in_array($field, ['name', 'group_name'], true)) {
+                    $trimmed = trim((string)$val);
+                    $params[$field] = $trimmed !== '' ? $trimmed : ($existing[$field] ?? '');
                 } elseif (in_array($field, ['category_id', 'default_stamp_id', 'minimum_stock', 'return_valid_days', 'exchange_valid_days', 're_order_level'], true)) {
                     $params[$field] = (int)$val;
                 } elseif (in_array($field, ['return_policy_enabled', 'exchange_policy_enabled', 'tag_gen_restricted', 'card_point_enabled', 'is_active'], true)) {
@@ -601,6 +666,7 @@ class Item {
         $r['category_id'] = isset($r['category_id']) ? (int)$r['category_id'] : 1;
         $r['default_stamp_id'] = isset($r['default_stamp_id']) ? (int)$r['default_stamp_id'] : 1;
         $r['stock_id'] = !empty($r['stock_id']) ? (int)$r['stock_id'] : null;
+        $r['account_group_id'] = !empty($r['account_group_id']) ? (int)$r['account_group_id'] : null;
         $r['minimum_stock'] = (int)($r['minimum_stock'] ?? 0);
         $r['return_valid_days'] = (int)($r['return_valid_days'] ?? 7);
         $r['exchange_valid_days'] = (int)($r['exchange_valid_days'] ?? 15);

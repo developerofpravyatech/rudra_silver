@@ -23,15 +23,25 @@ class CalculationService {
         $metalAmount = round($fineWt * $metalRatePerGram, 2);
 
         $labourAmount = 0.00;
-        switch ($labourType) {
+        switch (strtoupper(trim($labourType))) {
             case "PER_GRAM_NET":
+            case "NET_WT":
                 $labourAmount = round($netWt * $labourRate, 2);
                 break;
             case "PER_GRAM_GROSS":
+            case "GROSS_WT":
                 $labourAmount = round($grossWt * $labourRate, 2);
                 break;
+            case "PER_GRAM_FINE":
+            case "FINE_WT":
+                $labourAmount = round($fineWt * $labourRate, 2);
+                break;
             case "PER_PIECE":
+            case "PIECE":
                 $labourAmount = round($pieces * $labourRate, 2);
+                break;
+            case "FIXED":
+                $labourAmount = round($labourRate, 2);
                 break;
             case "PERCENTAGE":
                 $labourAmount = round(($metalAmount * $labourRate) / 100.0, 2);
