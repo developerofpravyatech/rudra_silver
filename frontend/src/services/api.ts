@@ -474,13 +474,13 @@ export const getAuthHeaders = (): Record<string, string> => {
 };
 
 export async function loginApi(
-  mobile: string,
+  email: string,
   password: string
 ): Promise<{ access_token: string; user: AuthUser }> {
   const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mobile, password }),
+    body: JSON.stringify({ email, password }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -1958,6 +1958,9 @@ export async function fetchSilverBullionList(params: SilverBullionFilterParams =
   if (params.exclude_rate_book !== undefined && params.exclude_rate_book !== null) {
     qs.set('exclude_rate_book', params.exclude_rate_book ? '1' : '0');
   }
+  if ((params as any).summary_type) {
+    qs.set('summary_type', String((params as any).summary_type));
+  }
 
   const res = await fetch(`/api/silver-bullion?${qs.toString()}`, {
     headers: getAuthHeaders(),
@@ -2042,6 +2045,14 @@ export async function fetchSilverBullionExport(params: SilverBullionFilterParams
   if (params.account_group_name && params.account_group_name !== 'all') qs.set('account_group_name', params.account_group_name);
   if (params.party_name && params.party_name !== 'all') qs.set('party_name', params.party_name);
   if (params.account_city && params.account_city !== 'all') qs.set('account_city', params.account_city);
+  if (params.user_name && params.user_name !== 'all') qs.set('user_name', params.user_name);
+  if (params.salesman_name && params.salesman_name !== 'all') qs.set('salesman_name', params.salesman_name);
+  if (params.agent_name && params.agent_name !== 'all') qs.set('agent_name', params.agent_name);
+  if (params.bhav !== undefined) qs.set('bhav', params.bhav ? '1' : '0');
+  if (params.wo_sale !== undefined) qs.set('wo_sale', params.wo_sale ? '1' : '0');
+  if (params.including_labour !== undefined) qs.set('including_labour', params.including_labour ? '1' : '0');
+  if (params.exclude_rate_book !== undefined) qs.set('exclude_rate_book', params.exclude_rate_book ? '1' : '0');
+  if ((params as any).summary_type) qs.set('summary_type', String((params as any).summary_type));
 
   const res = await fetch(`/api/silver-bullion/export?${qs.toString()}`, {
     headers: getAuthHeaders(),

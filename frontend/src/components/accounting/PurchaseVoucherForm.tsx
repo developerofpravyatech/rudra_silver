@@ -109,7 +109,7 @@ export interface PurchaseItemRow {
   dia_wt: string;
   stn_wt: string;
   labour: string;
-  labour_on: 'PER_GRAM_NET' | 'PER_GRAM_GROSS' | 'PER_GRAM_FINE' | 'PER_PIECE' | 'FIXED' | 'PERCENTAGE';
+  labour_on: 'PER_GRAM_NET' | 'PER_GRAM_GROSS' | 'PER_GRAM_FINE' | 'GM' | 'PER_PIECE' | 'FIXED' | 'PERCENTAGE';
   other: string;
   fine_weight: string;
   total_amount: string;
@@ -158,6 +158,7 @@ const normalizeLabourOn = (val?: string | null): PurchaseItemRow['labour_on'] =>
   const up = String(val || 'PER_GRAM_NET').toUpperCase().trim();
   if (up === 'GROSS_WT' || up === 'PER_GRAM_GROSS') return 'PER_GRAM_GROSS';
   if (up === 'FINE_WT' || up === 'PER_GRAM_FINE') return 'PER_GRAM_FINE';
+  if (up === 'GM') return 'GM';
   if (up === 'PIECE' || up === 'PER_PIECE') return 'PER_PIECE';
   if (up === 'FIXED') return 'FIXED';
   if (up === 'PERCENTAGE') return 'PERCENTAGE';
@@ -184,6 +185,7 @@ const computePurchaseAmounts = (row: PurchaseItemRow) => {
   let labourAmt = 0;
   if (mode === 'PER_GRAM_GROSS') labourAmt = gr * labourRatePerGram;
   else if (mode === 'PER_GRAM_FINE') labourAmt = fine * labourRatePerGram;
+  else if (mode === 'GM') labourAmt = net * labourRate;
   else if (mode === 'PER_PIECE') labourAmt = pcs * labourRate;
   else if (mode === 'FIXED') labourAmt = labourRate;
   else if (mode === 'PERCENTAGE') labourAmt = (metalAmt * labourRate) / 100;
@@ -227,7 +229,8 @@ const SearchablePartySelect: React.FC<{
   options: LedgerOption[];
   onChange: (ledgerId: number) => void;
   hasError?: boolean;
-}> = ({ value, options, onChange, hasError }) => {
+  placeholder?: string;
+}> = ({ value, options, onChange, hasError, placeholder = '-- Select Supplier / Account --' }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -270,7 +273,7 @@ const SearchablePartySelect: React.FC<{
           }`}
       >
         <span className="truncate font-medium">
-          {selected ? selected.ledger_name : '-- Select Supplier / Account --'}
+          {selected ? selected.ledger_name : placeholder}
         </span>
         <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
       </button>
@@ -525,44 +528,42 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   useEffect(() => {
     const loadMasters = async () => {
       try {
-        const [leds, purchaseLeds, accsRes, branchList, seriesRes, metaRes, itemsRes] = await Promise.all([
+        const [leds, purchaseLeds, branchList, seriesRes, metaRes, itemsRes] = await Promise.all([
           fetchLedgerDropdown(),
           fetchLedgerDropdown('purchase').catch(() => []),
-          fetch('/api/v1/accounts?limit=200', {
-            headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
-          }).then((r) => r.json()).catch(() => []),
           fetchVoucherBranches(),
           fetchVoucherSeriesList(VT),
           fetchPurchaseVoucherMeta(),
           fetchItemsApi({ limit: 500 }).catch(() => ({ items: [] })),
         ]);
 
-        const accList: Array<any> = Array.isArray(accsRes) ? accsRes : (Array.isArray(accsRes?.data) ? accsRes.data : []);
-        const accByName = new Map<string, any>();
-        accList.forEach((a) => { if (a.name) accByName.set(String(a.name).toLowerCase(), a); });
-
-        const mapLedgerOption = (l: any): LedgerOption => {
-          const acc = accByName.get(String(l.ledger_name || '').toLowerCase());
-          return {
-            id: Number(l.id),
-            ledger_code: l.ledger_code || '',
-            ledger_name: l.ledger_name || '',
-            group_name: l.group_name || '',
-            account_ref_id: l.account_ref_id ?? acc?.id ?? null,
-            account_type: acc?.account_type,
-            mobile: l.mobile || acc?.mobile,
-            city: l.city || acc?.city,
-            account_balance_inr: l.account_balance_inr !== undefined ? Number(l.account_balance_inr) : (acc ? Number(acc.balance_inr || 0) : undefined),
-            account_fine_gold: l.account_fine_gold !== undefined ? Number(l.account_fine_gold) : (acc ? Number(acc.balance_fine_gold || 0) : undefined),
-            account_fine_silver: l.account_fine_silver !== undefined ? Number(l.account_fine_silver) : (acc ? Number(acc.balance_fine_silver || 0) : undefined),
-          };
-        };
+        const mapLedgerOption = (l: any): LedgerOption => ({
+          id: Number(l.id),
+          ledger_code: l.ledger_code || '',
+          ledger_name: l.ledger_name || '',
+          group_name: l.group_name || '',
+          account_ref_id: l.account_ref_id ?? null,
+          account_type: l.account_type,
+          mobile: l.mobile,
+          city: l.city,
+          account_balance_inr: l.account_balance_inr !== undefined ? Number(l.account_balance_inr) : undefined,
+          account_fine_gold: l.account_fine_gold !== undefined ? Number(l.account_fine_gold) : undefined,
+          account_fine_silver: l.account_fine_silver !== undefined ? Number(l.account_fine_silver) : undefined,
+        });
 
         const merged: LedgerOption[] = (Array.isArray(leds) ? leds : []).map(mapLedgerOption);
         const mergedPurchaseParties: LedgerOption[] = (Array.isArray(purchaseLeds) ? purchaseLeds : []).map(mapLedgerOption);
 
         setLedgerOptions(merged);
         setPurchasePartyOptions(isSale ? [] : mergedPurchaseParties);
+        setRows((prev) => {
+          const first = prev[0];
+          if (!first || first.ledger_id > 0) return prev;
+          const targetGroup = isSale ? /sales\s*accounts?/i : /purchase\s*accounts?/i;
+          const ctrl = merged.find((l) => targetGroup.test((l.group_name || '').trim()) || targetGroup.test((l.ledger_name || '').trim()));
+          if (!ctrl) return prev;
+          return prev.map((r, i) => (i === 0 ? { ...r, ledger_id: ctrl.id, ledger_name: ctrl.ledger_name } : r));
+        });
         setBranches(branchList.length > 0 ? branchList : [{ id: 1, code: 'HO-RAJ', name: 'Rudra Silver Head Office' }]);
         if (seriesRes.data.length > 0) setSeriesOptions(seriesRes.data);
         if (metaRes.units.length > 0) setUnitOptions(metaRes.units);
@@ -597,7 +598,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       setBillTaxTouched(false);
       setBillTaxAmt('');
       setFinalAccountId(Number(v.final_account_id || 0));
-      setFinalCashPaid(0);
+      setFinalCashPaid(Number(v.final_cash_paid || 0));
       setFinalGold(Number(v.final_gold || 0));
       setFinalFine(Number(v.final_fine || 0));
       setReturnSummary({
@@ -643,7 +644,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       if (Array.isArray(v.items) && v.items.length > 0) {
         setPurchaseItems(
           v.items.map((it: any) => ({
-            type: ITEM_TYPE,
+            type: String(it.item_type || '').toUpperCase() === 'R' ? 'R' : ITEM_TYPE,
             item_id: Number(it.item_id || 0),
             item_name: it.item_name || it.item_description || '',
             remarks: it.remarks || '',
@@ -735,7 +736,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         const ids = Array.from(new Set<number>(mapped.map((r) => r.ledger_id).filter((lid) => lid > 0)));
         ids.forEach((lid) => { void loadLedgerBalance(lid, id, v.voucher_date || undefined); });
       } else {
-        setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
+        const targetGroup = isSale ? /sales\s*accounts?/i : /purchase\s*accounts?/i;
+    const ctrlLedger = ledgerOptions.find((l) => targetGroup.test((l.group_name || '').trim()) || targetGroup.test((l.ledger_name || '').trim()));
+    const defaultDrRow = createBlankRow('Dr');
+    if (ctrlLedger) {
+      defaultDrRow.ledger_id = ctrlLedger.id;
+      defaultDrRow.ledger_name = ctrlLedger.ledger_name;
+    }
+    setRows([defaultDrRow, createBlankRow('Cr')]);
       }
     } catch (err: any) {
       setError(err.message || 'Failed to load purchase voucher.');
@@ -767,7 +775,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     setReturnSummary({ gold: 0, silver: 0, amount: 0, pieces: 0, weight: 0 });
     setPurchaseItems([createBlankPurchaseItem(undefined, ITEM_TYPE)]);
     setVoucherMeta({});
-    setRows([createBlankRow('Dr'), createBlankRow('Cr')]);
+    const targetGroup = isSale ? /sales\s*accounts?/i : /purchase\s*accounts?/i;
+    const ctrlLedger = ledgerOptions.find((l) => targetGroup.test((l.group_name || '').trim()) || targetGroup.test((l.ledger_name || '').trim()));
+    const defaultDrRow = createBlankRow('Dr');
+    if (ctrlLedger) {
+      defaultDrRow.ledger_id = ctrlLedger.id;
+      defaultDrRow.ledger_name = ctrlLedger.ledger_name;
+    }
+    setRows([defaultDrRow, createBlankRow('Cr')]);
     setError(null);
     setFieldErrors({});
     setNextId(null);
@@ -798,9 +813,21 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     }
   }, [initialVoucherId, loadVoucherById, resetToNew]);
 
-  // F3 opens the Final Amount popup; F3 again inside the popup = "Change To Closing Amt".
+  // F2 = Receipt, F3 = Final Amount / Change To Closing Amt, F5 = Payment.
   useEffect(() => {
+    const anyModalOpen = receiptModalOpen || paymentModalOpen || materialModalOpen || finalAmountModalOpen
+      || closingDialogOpen || bhavModalMetal !== null || transferModalCat !== null || commissionModalOpen || lessModalOpen || previewOpen;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        if (!anyModalOpen) setReceiptModalOpen(true);
+        return;
+      }
+      if (e.key === 'F5') {
+        e.preventDefault();
+        if (!anyModalOpen) setPaymentModalOpen(true);
+        return;
+      }
       if (e.key !== 'F3') return;
       e.preventDefault();
       if (closingDialogOpen) return;
@@ -809,7 +836,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [finalAmountModalOpen, closingDialogOpen]);
+  }, [receiptModalOpen, paymentModalOpen, materialModalOpen, finalAmountModalOpen, closingDialogOpen, bhavModalMetal, transferModalCat, commissionModalOpen, lessModalOpen, previewOpen]);
 
   // Turn the closing amount the user wants into the cash adjustment the Net Balance formula already uses.
   const applyClosingAmount = (closingSigned: number) => {
@@ -848,13 +875,18 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   };
   const handlePurchaseItemSelect = (idx: number, itemId: number) => {
     const item = itemOptions.find((it) => Number(it.id) === itemId);
+    const defaultRate = isSale
+      ? Number((item as any)?.sales_rate || (item as any)?.value_rate || 0)
+      : Number((item as any)?.purchase_rate || (item as any)?.value_rate || 0);
     setPurchaseItems((prev) =>
       prev.map((row, i) => {
         if (i !== idx) return row;
         return recalcPurchaseItem({
           ...row,
           item_id: itemId,
-          item_name: item?.name || '',
+          item_name: item?.name || (item as any)?.code || '',
+          unit: (item as any)?.unit_code || row.unit,
+          rate: (!row.rate || parseFloat(row.rate) === 0) && defaultRate > 0 ? defaultRate.toFixed(2) : row.rate,
           tunch: item?.tunch !== undefined && item?.tunch !== null ? Number(item.tunch).toFixed(2) : row.tunch,
           wastage: item?.default_wastage !== undefined && item?.default_wastage !== null ? Number(item.default_wastage).toFixed(2) : row.wastage,
           labour: item?.default_labour_rate !== undefined && item?.default_labour_rate !== null ? Number(item.default_labour_rate).toFixed(2) : row.labour,
@@ -908,42 +940,53 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     );
   };
 
-  // Totals & Balance Integration
-  const itemPiecesTotal = purchaseItems.reduce((s, r) => s + (parseInt(r.pieces || '0', 10) || 0), 0);
-  const itemGrossTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
-  const itemNetTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.net_weight) || 0), 0);
-  const itemDiaTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.dia_wt) || 0), 0);
-  const itemStnTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.stn_wt) || 0), 0);
-  const itemLabourTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.labour) || 0), 0);
-  const itemOtherTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.other) || 0), 0);
-  const itemFineTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
-  const itemAmountTotal = purchaseItems.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0);
+  // Totals & Balance Integration (separate Purchase/Sale rows from Return 'R' rows)
+  const regularItemRows = purchaseItems.filter((r) => String(r.type || '').toUpperCase() !== 'R');
+  const returnItemRows = purchaseItems.filter((r) => String(r.type || '').toUpperCase() === 'R');
+  const isGoldRow = (r: PurchaseItemRow) => {
+    const it = itemOptions.find((o) => Number(o.id) === r.item_id);
+    return String((it as any)?.metal_type || (it as any)?.category_metal_type || r.item_name || '').toUpperCase().includes('GOLD');
+  };
+
+  const itemPiecesTotal = regularItemRows.reduce((s, r) => s + (parseInt(r.pieces || '0', 10) || 0), 0);
+  const itemGrossTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
+  const itemNetTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.net_weight) || 0), 0);
+  const itemDiaTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.dia_wt) || 0), 0);
+  const itemStnTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.stn_wt) || 0), 0);
+  const itemLabourTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.labour) || 0), 0);
+  const itemOtherTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.other) || 0), 0);
+  const itemFineTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
+  const itemAmountTotal = regularItemRows.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0);
   // Labour / metal amounts derived from the same per-row computation used for the row Total.
-  const itemLabourAmtTotal = purchaseItems.reduce((s, r) => s + computePurchaseAmounts(r).labourAmt, 0);
-  const itemMetalAmtTotal = purchaseItems.reduce((s, r) => s + computePurchaseAmounts(r).metalAmt, 0);
+  const itemLabourAmtTotal = regularItemRows.reduce((s, r) => s + computePurchaseAmounts(r).labourAmt, 0);
+  const itemMetalAmtTotal = regularItemRows.reduce((s, r) => s + computePurchaseAmounts(r).metalAmt, 0);
   const itemMetalValueTotal = Math.max(0, itemAmountTotal - itemLabourAmtTotal - itemOtherTotal);
 
-  const itemGoldGross = purchaseItems
-    .filter((r) => {
-      const it = itemOptions.find((o) => Number(o.id) === r.item_id);
-      return String((it as any)?.metal_type || r.item_name || '').toUpperCase().includes('GOLD');
-    })
+  const inlineRetGoldGross = returnItemRows.filter(isGoldRow).reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
+  const inlineRetSilverGross = returnItemRows.filter((r) => !isGoldRow(r)).reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
+  const inlineRetGold = returnItemRows.filter(isGoldRow).reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
+  const inlineRetSilver = returnItemRows.filter((r) => !isGoldRow(r)).reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
+  const inlineRetAmt = returnItemRows.reduce((s, r) => s + (parseFloat(r.total_amount) || 0), 0);
+  const effectiveReturnSummary = {
+    goldGross: inlineRetGoldGross,
+    silverGross: inlineRetSilverGross,
+    gold: returnSummary.gold + inlineRetGold,
+    silver: returnSummary.silver + inlineRetSilver,
+    amount: returnSummary.amount + inlineRetAmt,
+  };
+
+  const itemGoldGross = regularItemRows
+    .filter(isGoldRow)
     .reduce((s, r) => s + (parseFloat(r.gross_weight) || 0), 0);
   const itemSilverGross = Math.max(0, itemGrossTotal - itemGoldGross);
 
-  const itemGoldNet = purchaseItems
-    .filter((r) => {
-      const it = itemOptions.find((o) => Number(o.id) === r.item_id);
-      return String((it as any)?.metal_type || r.item_name || '').toUpperCase().includes('GOLD');
-    })
+  const itemGoldNet = regularItemRows
+    .filter(isGoldRow)
     .reduce((s, r) => s + (parseFloat(r.net_weight) || 0), 0);
   const itemSilverNet = Math.max(0, itemNetTotal - itemGoldNet);
 
-  const itemGoldFine = purchaseItems
-    .filter((r) => {
-      const it = itemOptions.find((o) => Number(o.id) === r.item_id);
-      return String((it as any)?.metal_type || r.item_name || '').toUpperCase().includes('GOLD');
-    })
+  const itemGoldFine = regularItemRows
+    .filter(isGoldRow)
     .reduce((s, r) => s + (parseFloat(r.fine_weight) || 0), 0);
   const itemSilverFine = Math.max(0, itemFineTotal - itemGoldFine);
 
@@ -1017,7 +1060,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const totalCr = rows.reduce((sum, r) => sum + (parseFloat(r.credit_amount) || 0), 0);
   const grossVoucherTotal = activePurchaseRows.length > 0 ? itemAmountTotal : totalDr;
   // Bill Total carries only ADD / LESS / ROUND OFF; other adjustments are shown and applied separately.
-  const billTotalAfterDiscount = Math.max(0, grossVoucherTotal - returnSummary.amount - discountAmount + gridAdjustAmt);
+  const billTotalAfterDiscount = Math.max(0, grossVoucherTotal - effectiveReturnSummary.amount - discountAmount + gridAdjustAmt);
   const manualBillTaxValue = parseFloat(billTaxAmt);
   const hasManualBillTax = billTaxTouched && billTaxAmt.trim() !== '' && Number.isFinite(manualBillTaxValue);
   const effectiveVoucherTotal = hasManualBillTax ? Math.max(0, manualBillTaxValue) : billTotalAfterDiscount;
@@ -1055,8 +1098,8 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
   const prevGoldBal = prevGoldWithFallback;
   const prevSilverBal = prevSilverWithFallback;
 
-  const billGoldTotal = itemGoldFine - returnSummary.gold + gridAdjustGold;
-  const billSilverTotal = itemSilverFine - returnSummary.silver + gridAdjustSilver;
+  const billGoldTotal = itemGoldFine - effectiveReturnSummary.gold + gridAdjustGold;
+  const billSilverTotal = itemSilverFine - effectiveReturnSummary.silver + gridAdjustSilver;
   // Net Balance convention: Net = Previous Balance + Signed Bill Total + Signed Adjustments.
   // A purchase bill is a credit, so its signed value is negative; add it (never subtract a negative twice).
   const billSign = isSale ? 1 : -1;
@@ -1373,15 +1416,36 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
     setSuccessMsg(null);
 
     let effectiveRows = rows;
-    if (totalDr === 0 && totalCr === 0 && effectiveVoucherTotal > 0) {
-      const drIdx = rows.findIndex((r) => r.type === 'Dr' && r.ledger_id > 0);
-      const crIdx = rows.findIndex((r) => r.type === 'Cr' && r.ledger_id > 0);
-      if (drIdx >= 0 && crIdx >= 0) {
-        effectiveRows = rows.map((r, idx) => {
-          if (idx === drIdx) return { ...r, debit_amount: effectiveVoucherTotal.toFixed(2), credit_amount: '' };
-          if (idx === crIdx) return { ...r, credit_amount: effectiveVoucherTotal.toFixed(2), debit_amount: '' };
-          return r;
+    if (activePurchaseRows.length > 0 && effectiveVoucherTotal > 0 && (totalDr === 0 && totalCr === 0 || Math.abs(totalDr - totalCr) < 0.01)) {
+      let drRow = rows.find((r) => r.type === 'Dr' && r.ledger_id > 0);
+      if (!drRow) {
+        const targetGroup = isSale ? /sales\s*accounts?/i : /purchase\s*accounts?/i;
+        const ctrl = ledgerOptions.find((l) => targetGroup.test((l.group_name || '').trim()) || targetGroup.test((l.ledger_name || '').trim()));
+        if (ctrl) {
+          drRow = { ...createBlankRow('Dr'), ledger_id: ctrl.id, ledger_name: ctrl.ledger_name };
+        }
+      }
+      const crRow = rows.find((r) => r.type === 'Cr' && r.ledger_id > 0);
+      if (drRow && crRow && (totalDr === 0 && totalCr === 0 || Math.abs(totalDr - (effectiveVoucherTotal + totalPaid + totalReceipt)) > 0.01)) {
+        const rebuilt: VoucherRow[] = [
+          { ...drRow, type: 'Dr', debit_amount: effectiveVoucherTotal.toFixed(2), credit_amount: '' },
+          { ...crRow, type: 'Cr', credit_amount: effectiveVoucherTotal.toFixed(2), debit_amount: '' },
+        ];
+        paymentEntries.forEach((p) => {
+          const amt = parseFloat(p.amount) || 0;
+          if (amt > 0 && p.ledger_id > 0) {
+            rebuilt.push({ type: 'Dr', ledger_id: crRow.ledger_id, ledger_name: crRow.ledger_name, sub_account: '', debit_amount: amt.toFixed(2), credit_amount: '', narration: p.narration || `Payment (${p.payment_mode})` });
+            rebuilt.push({ type: 'Cr', ledger_id: p.ledger_id, ledger_name: p.ledger_name, sub_account: '', debit_amount: '', credit_amount: amt.toFixed(2), narration: p.narration || `Payment (${p.payment_mode})` });
+          }
         });
+        receiptEntries.forEach((rc) => {
+          const amt = parseFloat(rc.amount) || 0;
+          if (amt > 0 && rc.ledger_id > 0) {
+            rebuilt.push({ type: 'Dr', ledger_id: rc.ledger_id, ledger_name: rc.ledger_name, sub_account: '', debit_amount: amt.toFixed(2), credit_amount: '', narration: rc.narration || `Receipt (${rc.payment_mode})` });
+            rebuilt.push({ type: 'Cr', ledger_id: crRow.ledger_id, ledger_name: crRow.ledger_name, sub_account: '', debit_amount: '', credit_amount: amt.toFixed(2), narration: rc.narration || `Receipt (${rc.payment_mode})` });
+          }
+        });
+        effectiveRows = rebuilt;
         setRows(effectiveRows);
       }
     }
@@ -1403,7 +1467,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
       const validPurchaseItems = purchaseItems
         .filter((it) => it.item_id > 0)
         .map((it) => ({
-          type: isSale ? 'S' : it.type,
+          type: String(it.type || '').toUpperCase() === 'R' ? 'R' : (isSale ? 'S' : it.type),
           item_id: it.item_id,
           remarks: it.remarks.trim(),
           pieces: parseInt(it.pieces || '1', 10) || 1,
@@ -1447,6 +1511,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         discount_amount: Number(discountAmount.toFixed(2)),
         adjustment_amount: Number(adjustmentsNetAmount.toFixed(2)),
         final_account_id: finalAccountId || null,
+        final_cash_paid: Number(finalCashPaid.toFixed(2)),
         final_gold: Number(finalGold.toFixed(3)),
         final_fine: Number(finalFine.toFixed(3)),
         amount: Number(effectiveVoucherTotal.toFixed(2)),
@@ -1525,7 +1590,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
         if (createdId > 0) await loadVoucherById(createdId);
       }
     } catch (err: any) {
-      const msg = err.message || 'Failed to save purchase voucher.';
+      const msg = err.message || `Failed to save ${LABEL.toLowerCase()} voucher.`;
       setError(msg);
       notify.error(err, msg);
     } finally {
@@ -1994,6 +2059,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                         value={selectedCrId}
                         options={accountSelectOptions}
                         hasError={Boolean(fieldErrors.account)}
+                        placeholder={isSale ? '-- Select Customer / Account --' : '-- Select Supplier / Account --'}
                         onChange={(id) => {
                           const crIdx = rows.findIndex((r) => r.type === 'Cr');
                           if (crIdx >= 0) handlePartyChange(crIdx, id);
@@ -2015,7 +2081,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
               <div className="lg:col-span-2">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Narration</label>
-                <input type="text" value={commonNarration} onChange={(e) => setCommonNarration(e.target.value)} placeholder="Purchase narration..."
+                <input type="text" value={commonNarration} onChange={(e) => setCommonNarration(e.target.value)} placeholder={`${LABEL} narration...`}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
               </div>
             </div>
@@ -2093,7 +2159,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                     <tr key={idx} className="hover:bg-blue-50/30 dark:hover:bg-white/[0.02] transition-colors">
                       <td className="px-1.5 py-2">
                         <select
-                          value={isSale ? 'S' : it.type || 'P'}
+                          value={it.type || ITEM_TYPE}
                           onChange={(e) => {
                             if (e.target.value === 'L') {
                               openLessModalForRow(idx);
@@ -2101,13 +2167,18 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                             }
                             handlePurchaseItemField(idx, 'type', e.target.value);
                           }}
-                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                         >
                           {isSale ? (
-                            <option value="S">S</option>
+                            <>
+                              <option value="S">S</option>
+                              <option value="R">R</option>
+                              <option value="L">Less</option>
+                            </>
                           ) : (
                             <>
                               <option value="P">P</option>
+                              <option value="R">R</option>
                               <option value="L">Less</option>
                             </>
                           )}
@@ -2115,9 +2186,13 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                       </td>
                       <td className="px-1.5 py-2">
                         <select value={it.item_id} onChange={(e) => handlePurchaseItemSelect(idx, Number(e.target.value))}
-                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                          className="w-full h-8 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
                           <option value={0}>-- Select Item --</option>
-                          {itemOptions.map((opt) => <option key={opt.id} value={opt.id}>{opt.name}</option>)}
+                          {itemOptions.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.name || (opt as any).code || (opt as any).default_item || `Item #${opt.id}`}
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td className="px-1.5 py-2">
@@ -2185,6 +2260,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                           className="w-full h-8 px-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30">
                           <option value="PER_GRAM_NET">Wt</option>
                           <option value="PER_GRAM_GROSS">Gr.Wt</option>
+                          <option value="GM">GM</option>
                           <option value="PER_GRAM_FINE">Fine</option>
                           <option value="PER_PIECE">Pc</option>
                           <option value="FIXED">Fix</option>
@@ -2250,119 +2326,205 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
 
             </div>
 
-            {/* Right: Total Pur, Return, Bal [date], ADD/LESS/ROUND OFF Grid, Bill Total, Adjustments, Net Balance */}
-            <div className="lg:col-span-7 bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-4 shadow-sm overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400">
-                    <th className="py-1.5 px-2 text-left font-semibold">Particulars</th>
-                    <th className="py-1.5 px-2 text-right font-semibold w-28">Gold (g)</th>
-                    <th className="py-1.5 px-2 text-right font-semibold w-28">Silver (g)</th>
-                    <th className="py-1.5 px-2 text-right font-semibold w-32">Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/5 font-mono">
-                  <tr className="bg-amber-50/40 dark:bg-amber-500/[0.04]">
-                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-700 dark:text-slate-200">Total Pur</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemGoldNet.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{itemSilverNet.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-slate-900 dark:text-slate-100">{grossVoucherTotal.toFixed(2)}</td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-600 dark:text-slate-300">Return</td>
-                    <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">{returnSummary.gold.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">{returnSummary.silver.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">{returnSummary.amount.toFixed(2)}</td>
-                  </tr>
-                  <tr className="bg-slate-50/70 dark:bg-white/[0.02]">
-                    <td className="py-1.5 px-2 font-sans font-semibold text-amber-700 dark:text-amber-400">
-                      Bal. [{partyPrevEntry.ref ? `${partyPrevEntry.ref}-` : ''}{shortDate(partyPrevEntry.date) || (date ? date.split('-').reverse().join('/') : '—')}]
-                    </td>
-                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevGoldBal.toFixed(3)} {prevGoldBal !== 0 && <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevGoldBal)})</span>}</td>
-                    <td className="py-1.5 px-2 text-right font-semibold text-slate-800 dark:text-slate-100">{prevSilverBal.toFixed(3)} {prevSilverBal !== 0 && <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevSilverBal)})</span>}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-slate-800 dark:text-slate-100">{prevSignedAmt.toFixed(2)} <span className="text-[10px] font-sans font-semibold text-slate-400">({balIndicator(prevSignedAmt)})</span></td>
-                  </tr>
-                  {/* ADD / LESS / ROUND OFF Grid */}
-                  {(['ADD', 'LESS', 'ROUND_OFF'] as const).map((cat) => {
-                    const row = getGridAdj(cat);
-                    const label = cat === 'ROUND_OFF' ? 'ROUND OFF' : cat;
-                    return (
-                      <tr key={cat}>
-                        <td className="py-1 px-2 font-sans font-bold text-slate-700 dark:text-slate-200">{label}</td>
-                        <td className="py-1 px-1">
-                          <input
-                            type="text"
-                            value={row?.gold_weight || ''}
-                            onChange={(e) => updateGridAdj(cat, 'gold_weight', e.target.value)}
-                            placeholder="0.000"
-                            className="w-full px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100"
-                          />
-                        </td>
-                        <td className="py-1 px-1">
-                          <input
-                            type="text"
-                            value={row?.silver_weight || ''}
-                            onChange={(e) => updateGridAdj(cat, 'silver_weight', e.target.value)}
-                            placeholder="0.000"
-                            className="w-full px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100"
-                          />
-                        </td>
-                        <td className="py-1 px-1">
-                          <input
-                            type="text"
-                            value={row?.amount || ''}
-                            onChange={(e) => updateGridAdj(cat, 'amount', e.target.value)}
-                            placeholder="0.00"
-                            className="w-full px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs text-slate-900 dark:text-slate-100"
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {/* Saved popup entries (Receipt / Payment / Metal / Adjust / Bhav / Transfer / Balance Adjust / Commission) */}
-                  {savedEntrySummaries.map((s) => (
-                    <tr
-                      key={s.key}
-                      data-summary-entry
-                      tabIndex={0}
-                      aria-selected={selectedEntryKey === s.key}
-                      title="Select, then press Delete to remove"
-                      onClick={(e) => { e.currentTarget.focus(); setSelectedEntryKey(s.key); }}
-                      onFocus={() => setSelectedEntryKey(s.key)}
-                      className={`cursor-pointer outline-none ${selectedEntryKey === s.key
-                        ? 'bg-indigo-100 dark:bg-indigo-500/25 ring-2 ring-inset ring-indigo-500'
-                        : 'bg-slate-50/40 dark:bg-white/[0.02] hover:bg-slate-100 dark:hover:bg-white/[0.06]'}`}
-                    >
-                      <td colSpan={4} className="py-1 px-2 font-sans text-[11px] text-slate-700 dark:text-slate-200">
-                        <span className="font-bold uppercase tracking-wide text-slate-800 dark:text-slate-100">{s.name}</span>
-                        {s.detail && <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">{s.detail}</span>}
-                      </td>
+            {/* Right: JWERP Legacy Summary Layout (Total Pur/Sale, Return, Bal, ADD/LESS/ROUND OFF, Bill Total, Adjustments, Net Balance, Nil/Debit/Credit) */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#12161f] border border-slate-200 dark:border-white/10 rounded-2xl p-3.5 shadow-sm overflow-x-auto space-y-2">
+              {/* Top 5-column box: Total Pur / Total Sale & Return */}
+              <div className="border border-slate-300 dark:border-white/15 rounded-lg overflow-hidden">
+                <table className="w-full text-xs border-collapse table-fixed">
+                  <colgroup>
+                    <col className="w-[105px]" />
+                    <col className="w-[88px]" />
+                    <col className="w-[88px]" />
+                    <col className="w-[88px]" />
+                    <col className="w-[96px]" />
+                    <col className="w-[110px]" />
+                  </colgroup>
+                  <tbody className="font-mono divide-y divide-slate-200 dark:divide-white/10">
+                    <tr className="bg-amber-50/50 dark:bg-amber-500/[0.05]">
+                      <td className="py-1 px-2 font-sans font-semibold text-amber-900 dark:text-amber-300">{isSale ? 'Total Sale' : 'Total Pur'}</td>
+                      <td className="py-1 px-1.5 text-right font-semibold text-slate-800 dark:text-slate-100 border-l border-slate-200 dark:border-white/10 bg-sky-50/60 dark:bg-sky-500/[0.06]">{itemGoldGross !== 0 ? itemGoldGross.toFixed(3) : ''}</td>
+                      <td className="py-1 px-1.5 text-right font-bold text-slate-900 dark:text-slate-100 border-l border-slate-200 dark:border-white/10 bg-sky-50/60 dark:bg-sky-500/[0.06]">{itemSilverGross !== 0 ? itemSilverGross.toFixed(3) : ''}</td>
+                      <td className="py-1 px-1.5 text-right font-semibold text-slate-800 dark:text-slate-100 border-l border-slate-200 dark:border-white/10 bg-sky-50/60 dark:bg-sky-500/[0.06]">{itemGoldFine !== 0 ? Math.round(itemGoldFine) : ''}</td>
+                      <td className="py-1 px-1.5 text-right font-bold text-slate-900 dark:text-slate-100 border-l border-slate-200 dark:border-white/10 bg-sky-50/60 dark:bg-sky-500/[0.06]">{itemSilverFine !== 0 ? Math.round(itemSilverFine) : ''}</td>
+                      <td className="py-1 px-2 text-right font-bold text-slate-900 dark:text-slate-100 border-l border-slate-200 dark:border-white/10 bg-sky-50/60 dark:bg-sky-500/[0.06]">{grossVoucherTotal !== 0 ? grossVoucherTotal.toFixed(2) : ''}</td>
                     </tr>
-                  ))}
-                  <tr className="bg-slate-50/70 dark:bg-white/[0.02]">
-                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-700 dark:text-slate-200">Bill Total</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{signedBillGold.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{signedBillSilver.toFixed(3)}</td>
-                    <td className="py-1.5 px-2 text-right font-bold text-blue-700 dark:text-blue-300">{signedBillAmt.toFixed(2)}</td>
-                  </tr>
+                    <tr>
+                      <td className="py-1 px-2 font-sans font-semibold text-amber-900 dark:text-amber-300">Return</td>
+                      <td className="py-1 px-1.5 text-right text-slate-700 dark:text-slate-300 border-l border-slate-200 dark:border-white/10 bg-sky-50/40 dark:bg-sky-500/[0.04]">{effectiveReturnSummary.goldGross !== 0 ? effectiveReturnSummary.goldGross.toFixed(3) : ''}</td>
+                      <td className="py-1 px-1.5 text-right text-slate-700 dark:text-slate-300 border-l border-slate-200 dark:border-white/10 bg-sky-50/40 dark:bg-sky-500/[0.04]">{effectiveReturnSummary.silverGross !== 0 ? effectiveReturnSummary.silverGross.toFixed(3) : ''}</td>
+                      <td className="py-1 px-1.5 text-right text-slate-700 dark:text-slate-300 border-l border-slate-200 dark:border-white/10 bg-sky-50/40 dark:bg-sky-500/[0.04]">{effectiveReturnSummary.gold !== 0 ? effectiveReturnSummary.gold.toFixed(3) : ''}</td>
+                      <td className="py-1 px-1.5 text-right text-slate-700 dark:text-slate-300 border-l border-slate-200 dark:border-white/10 bg-sky-50/40 dark:bg-sky-500/[0.04]">{effectiveReturnSummary.silver !== 0 ? effectiveReturnSummary.silver.toFixed(3) : ''}</td>
+                      <td className="py-1 px-2 text-right text-slate-700 dark:text-slate-300 border-l border-slate-200 dark:border-white/10 bg-sky-50/40 dark:bg-sky-500/[0.04]">{effectiveReturnSummary.amount !== 0 ? effectiveReturnSummary.amount.toFixed(2) : ''}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
+              {/* Bal. [ref-dd/mm/yy] aligned to Cols 3, 4, 5 */}
+              <table className="w-full text-xs border-collapse table-fixed">
+                <colgroup>
+                  <col className="w-[105px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[96px]" />
+                  <col className="w-[110px]" />
+                </colgroup>
+                <tbody className="font-mono">
                   <tr>
-                    <td className="py-1.5 px-2 font-sans font-semibold text-slate-600 dark:text-slate-300">Adjustments</td>
-                    <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">{fineAdjustGold !== 0 ? fineAdjustGold.toFixed(3) : ''}</td>
-                    <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">{fineAdjustSilver !== 0 ? fineAdjustSilver.toFixed(3) : ''}</td>
-                    <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">{(totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt) !== 0 ? (totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt).toFixed(2) : ''}</td>
+                    <td colSpan={3} className="py-1 px-2 font-sans font-semibold text-amber-800 dark:text-amber-400 truncate">
+                      Bal. [{partyPrevEntry.ref ? `${partyPrevEntry.ref}-` : ''}{shortDate(partyPrevEntry.date) || (date ? shortDate(date) : '—')}]
+                    </td>
+                    <td className="py-1 px-1.5 text-right font-semibold text-blue-700 dark:text-blue-300 border border-slate-300 dark:border-white/15 bg-sky-50/60 dark:bg-sky-500/[0.06]">
+                      {prevGoldBal !== 0 ? prevGoldBal.toFixed(3) : ''}
+                    </td>
+                    <td className="py-1 px-1.5 text-right font-bold text-blue-700 dark:text-blue-300 border border-slate-300 dark:border-white/15 bg-sky-50/60 dark:bg-sky-500/[0.06]">
+                      {prevSilverBal !== 0 ? (Number.isInteger(prevSilverBal) ? prevSilverBal : prevSilverBal.toFixed(3)) : ''}
+                    </td>
+                    <td className="py-1 px-2 text-right font-bold text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-white/15 bg-sky-50/60 dark:bg-sky-500/[0.06]">
+                      {prevSignedAmt !== 0 ? prevSignedAmt.toFixed(2) : ''}
+                    </td>
                   </tr>
-                  <tr className="bg-indigo-50/50 dark:bg-indigo-500/10 border-t-2 border-slate-200 dark:border-white/10">
-                    <td className="py-2 px-2 font-sans font-bold text-slate-900 dark:text-white">Net Balance</td>
-                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalGold.toFixed(3)} {netBalGold !== 0 && <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalGold)})</span>}</td>
-                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalSilver.toFixed(3)} {netBalSilver !== 0 && <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalSilver)})</span>}</td>
-                    <td className="py-2 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-300">{netBalAmt.toFixed(2)} <span className="text-[10px] font-sans font-semibold text-indigo-400">({balIndicator(netBalAmt)})</span></td>
-                  </tr>
-
                 </tbody>
               </table>
-              <div className="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-200 dark:border-white/10">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-200">Bill+Tax Amt</label>
+
+              {/* ADD / LESS / ROUND OFF 5-column Grid + Saved Popup Entries */}
+              <div className="border border-slate-300 dark:border-white/15 rounded-lg overflow-hidden">
+                <table className="w-full text-xs border-collapse table-fixed">
+                  <colgroup>
+                    <col className="w-[105px]" />
+                    <col className="w-[88px]" />
+                    <col className="w-[88px]" />
+                    <col className="w-[88px]" />
+                    <col className="w-[96px]" />
+                    <col className="w-[110px]" />
+                  </colgroup>
+                  <tbody className="divide-y divide-slate-200 dark:divide-white/10 font-mono">
+                    {(['ADD', 'LESS', 'ROUND_OFF'] as const).map((cat) => {
+                      const row = getGridAdj(cat);
+                      const label = cat === 'ROUND_OFF' ? 'ROUND OFF' : cat;
+                      return (
+                        <tr key={cat} className="bg-white dark:bg-transparent">
+                          <td className="py-0.5 px-2 font-sans font-bold text-slate-800 dark:text-slate-200">{label}</td>
+                          <td className="border-l border-slate-200 dark:border-white/10"></td>
+                          <td className="border-l border-slate-200 dark:border-white/10"></td>
+                          <td className="p-0.5 border-l border-slate-200 dark:border-white/10">
+                            <input
+                              type="text"
+                              value={row?.gold_weight || ''}
+                              onChange={(e) => updateGridAdj(cat, 'gold_weight', e.target.value)}
+                              placeholder="0.000"
+                              className="w-full px-1.5 py-0.5 bg-transparent text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:bg-blue-50/40 dark:focus:bg-white/5"
+                            />
+                          </td>
+                          <td className="p-0.5 border-l border-slate-200 dark:border-white/10">
+                            <input
+                              type="text"
+                              value={row?.silver_weight || ''}
+                              onChange={(e) => updateGridAdj(cat, 'silver_weight', e.target.value)}
+                              placeholder="0.000"
+                              className="w-full px-1.5 py-0.5 bg-transparent text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:bg-blue-50/40 dark:focus:bg-white/5"
+                            />
+                          </td>
+                          <td className="p-0.5 border-l border-slate-200 dark:border-white/10">
+                            <input
+                              type="text"
+                              value={row?.amount || ''}
+                              onChange={(e) => updateGridAdj(cat, 'amount', e.target.value)}
+                              placeholder="0.00"
+                              className="w-full px-1.5 py-0.5 bg-transparent text-right font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:bg-blue-50/40 dark:focus:bg-white/5"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {savedEntrySummaries.map((s) => (
+                      <tr
+                        key={s.key}
+                        data-summary-entry
+                        tabIndex={0}
+                        aria-selected={selectedEntryKey === s.key}
+                        title="Select, then press Delete to remove"
+                        onClick={(e) => { e.currentTarget.focus(); setSelectedEntryKey(s.key); }}
+                        onFocus={() => setSelectedEntryKey(s.key)}
+                        className={`cursor-pointer outline-none ${selectedEntryKey === s.key
+                          ? 'bg-indigo-100 dark:bg-indigo-500/25 ring-2 ring-inset ring-indigo-500'
+                          : 'bg-slate-50/40 dark:bg-white/[0.02] hover:bg-slate-100 dark:hover:bg-white/[0.06]'}`}
+                      >
+                        <td colSpan={6} className="py-1 px-2 font-sans text-[11px] text-slate-700 dark:text-slate-200">
+                          <span className="font-bold uppercase tracking-wide text-slate-800 dark:text-slate-100">{s.name}</span>
+                          {s.detail && <span className="ml-2 font-mono text-slate-500 dark:text-slate-400">{s.detail}</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Bottom Summary: Bill Total, Adjustments, Net Balance + Nil/Debit/Credit row */}
+              <table className="w-full text-xs border-collapse table-fixed">
+                <colgroup>
+                  <col className="w-[105px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[96px]" />
+                  <col className="w-[110px]" />
+                </colgroup>
+                <tbody className="font-mono">
+                  <tr>
+                    <td></td>
+                    <td></td>
+                    <td className="py-1 px-2 font-sans font-semibold text-amber-800 dark:text-amber-300">Bill Total</td>
+                    <td className="py-1 px-1.5 text-right font-bold text-blue-700 dark:text-blue-300 border border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.03]">
+                      {signedBillGold !== 0 ? signedBillGold.toFixed(3) : ''}
+                    </td>
+                    <td className="py-1 px-1.5 text-right font-bold text-blue-700 dark:text-blue-300 border border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.03]">
+                      {signedBillSilver !== 0 ? (Number.isInteger(signedBillSilver) ? signedBillSilver : signedBillSilver.toFixed(3)) : ''}
+                    </td>
+                    <td className="py-1 px-2 text-right font-bold text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.03]">
+                      {signedBillAmt !== 0 ? signedBillAmt.toFixed(2) : ''}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td></td>
+                    <td></td>
+                    <td className="py-1 px-2 font-sans font-semibold text-amber-800 dark:text-amber-300">Adjustments</td>
+                    <td className="py-1 px-1.5 text-right text-emerald-700 dark:text-emerald-400 border border-slate-300 dark:border-white/15">
+                      {fineAdjustGold !== 0 ? fineAdjustGold.toFixed(3) : ''}
+                    </td>
+                    <td className="py-1 px-1.5 text-right text-emerald-700 dark:text-emerald-400 border border-slate-300 dark:border-white/15">
+                      {fineAdjustSilver !== 0 ? fineAdjustSilver.toFixed(3) : ''}
+                    </td>
+                    <td className="py-1 px-2 text-right text-emerald-700 dark:text-emerald-400 border border-slate-300 dark:border-white/15">
+                      {(totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt) !== 0 ? (totalPaid + finalCashPaid - totalReceipt + otherAdjustmentsAmt).toFixed(2) : ''}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td></td>
+                    <td></td>
+                    <td className="py-1 px-2 font-sans font-bold text-amber-900 dark:text-amber-200">Net Balance</td>
+                    <td className="py-1 px-1.5 text-right font-extrabold text-blue-700 dark:text-blue-300 border border-slate-300 dark:border-white/15 bg-indigo-50/50 dark:bg-indigo-500/10">
+                      {netBalGold !== 0 ? netBalGold.toFixed(3) : ''}
+                    </td>
+                    <td className="py-1 px-1.5 text-right font-extrabold text-blue-700 dark:text-blue-300 border border-slate-300 dark:border-white/15 bg-indigo-50/50 dark:bg-indigo-500/10">
+                      {netBalSilver !== 0 ? (Number.isInteger(netBalSilver) ? netBalSilver : netBalSilver.toFixed(3)) : ''}
+                    </td>
+                    <td className="py-1 px-2 text-right font-extrabold text-slate-900 dark:text-white border border-slate-300 dark:border-white/15 bg-indigo-50/50 dark:bg-indigo-500/10">
+                      {netBalAmt !== 0 ? netBalAmt.toFixed(2) : ''}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={3}></td>
+                    <td className="pt-1 px-1.5 text-center font-sans text-[11px] font-bold text-amber-800 dark:text-amber-400">{balIndicator(netBalGold)}</td>
+                    <td className="pt-1 px-1.5 text-center font-sans text-[11px] font-bold text-amber-800 dark:text-amber-400">{balIndicator(netBalSilver)}</td>
+                    <td className="pt-1 px-2 text-center font-sans text-[11px] font-bold text-amber-800 dark:text-amber-400">{balIndicator(netBalAmt)}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-slate-200 dark:border-white/10">
+                <label className="text-xs font-bold text-amber-900 dark:text-amber-300">Bill+Tax Amt</label>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -2374,7 +2536,7 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                     setBillTaxTouched(true);
                   }}
                   placeholder={billTotalAfterDiscount.toFixed(2)}
-                  className="w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  className="w-28 px-2.5 py-1 rounded border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-white/5 text-right font-mono text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                 />
               </div>
             </div>
@@ -2448,6 +2610,14 @@ export const PurchaseVoucherForm: React.FC<Props> = ({ voucherId: initialVoucher
                 9-Bal. Adjust
                 {adjustments.filter((x) => x.adj_category === 'BALANCE_ADJUST').length > 0 && (
                   <span className="ml-1 px-1.5 rounded-full bg-indigo-600 text-white text-[10px]">{adjustments.filter((x) => x.adj_category === 'BALANCE_ADJUST').length}</span>
+                )}
+              </button>
+
+              <button type="button" onClick={() => setCommissionModalOpen(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/20 text-purple-700 dark:text-purple-400 text-xs font-semibold hover:bg-purple-100 cursor-pointer">
+                10-Commission
+                {adjustments.filter((x) => x.adj_category === 'COMMISSION').length > 0 && (
+                  <span className="ml-1 px-1.5 rounded-full bg-purple-600 text-white text-[10px]">{adjustments.filter((x) => x.adj_category === 'COMMISSION').length}</span>
                 )}
               </button>
 

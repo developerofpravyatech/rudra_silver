@@ -11,7 +11,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
-  Edit2,
   Trash2,
   X,
   Loader2,
@@ -115,9 +114,10 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
     agents: [],
   });
 
-  // Header Date Filters (defaulting to current month / today)
-  const [fromDate, setFromDate] = useState<string>('2026-11-01');
-  const [toDate, setToDate] = useState<string>('2026-11-24');
+  // Header Date Filters (defaulting to today, matching JWERP Daily Books)
+  const todayIso = new Date().toISOString().split('T')[0];
+  const [fromDate, setFromDate] = useState<string>(todayIso);
+  const [toDate, setToDate] = useState<string>(todayIso);
   const [summaryType, setSummaryType] = useState<string>('NA');
 
   // Header Checkbox Filters matching screenshot
@@ -183,6 +183,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
       if (isExclRateBook) params.exclude_rate_book = 1;
 
       if (appliedSearch) params.search = appliedSearch;
+      if (summaryType && summaryType !== 'NA') (params as any).summary_type = summaryType;
 
       const res = await fetchSilverBullionList(params);
       setItems(res.items || []);
@@ -214,6 +215,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
     isInclLabour,
     isExclRateBook,
     appliedSearch,
+    summaryType,
   ]);
 
   useEffect(() => {
@@ -238,8 +240,9 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
 
   // Reset Filters
   const handleResetFilters = () => {
-    setFromDate('2026-11-01');
-    setToDate('2026-11-24');
+    const today = new Date().toISOString().split('T')[0];
+    setFromDate(today);
+    setToDate(today);
     setSummaryType('NA');
     setIsBhav(false);
     setIsWoSale(false);
@@ -345,18 +348,28 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
     };
   };
 
+  const buildExportFilterParams = (): SilverBullionFilterParams => ({
+    from_date: fromDate || undefined,
+    to_date: toDate || undefined,
+    account_group_name: selectedGroup !== 'all' ? selectedGroup : undefined,
+    party_name: selectedParty !== 'all' ? selectedParty : undefined,
+    account_city: selectedCity !== 'all' ? selectedCity : undefined,
+    user_name: selectedUser !== 'all' ? selectedUser : undefined,
+    salesman_name: selectedSalesman !== 'all' ? selectedSalesman : undefined,
+    agent_name: selectedAgent !== 'all' ? selectedAgent : undefined,
+    bhav: isBhav ? 1 : undefined,
+    wo_sale: isWoSale ? 1 : undefined,
+    including_labour: isInclLabour ? 1 : undefined,
+    exclude_rate_book: isExclRateBook ? 1 : undefined,
+    search: appliedSearch || undefined,
+    ...(summaryType && summaryType !== 'NA' ? { summary_type: summaryType } : {}),
+  });
+
   // 1. Print Action: Formatted PDF Report with AutoTable, Repeating Headers & Totals
   const handlePrint = async () => {
     try {
       setExporting(true);
-      const rows = await fetchSilverBullionExport({
-        from_date: fromDate || undefined,
-        to_date: toDate || undefined,
-        account_group_name: selectedGroup !== 'all' ? selectedGroup : undefined,
-        party_name: selectedParty !== 'all' ? selectedParty : undefined,
-        account_city: selectedCity !== 'all' ? selectedCity : undefined,
-        search: appliedSearch || undefined,
-      });
+      const rows = await fetchSilverBullionExport(buildExportFilterParams());
       if (!rows || rows.length === 0) {
         showErrorAlert('No Silver Bullion records available to print.', 'No Data');
         return;
@@ -373,14 +386,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
   const handleDownloadPDF = async () => {
     try {
       setExporting(true);
-      const rows = await fetchSilverBullionExport({
-        from_date: fromDate || undefined,
-        to_date: toDate || undefined,
-        account_group_name: selectedGroup !== 'all' ? selectedGroup : undefined,
-        party_name: selectedParty !== 'all' ? selectedParty : undefined,
-        account_city: selectedCity !== 'all' ? selectedCity : undefined,
-        search: appliedSearch || undefined,
-      });
+      const rows = await fetchSilverBullionExport(buildExportFilterParams());
       if (!rows || rows.length === 0) {
         showErrorAlert('No Silver Bullion records available to download.', 'No Data');
         return;
@@ -397,14 +403,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
   const handleShareWhatsApp = async () => {
     try {
       setExporting(true);
-      const rows = await fetchSilverBullionExport({
-        from_date: fromDate || undefined,
-        to_date: toDate || undefined,
-        account_group_name: selectedGroup !== 'all' ? selectedGroup : undefined,
-        party_name: selectedParty !== 'all' ? selectedParty : undefined,
-        account_city: selectedCity !== 'all' ? selectedCity : undefined,
-        search: appliedSearch || undefined,
-      });
+      const rows = await fetchSilverBullionExport(buildExportFilterParams());
       if (!rows || rows.length === 0) {
         showErrorAlert('No Silver Bullion records available to share.', 'No Data');
         return;
@@ -421,14 +420,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
   const handleExport = async () => {
     try {
       setExporting(true);
-      const rows = await fetchSilverBullionExport({
-        from_date: fromDate || undefined,
-        to_date: toDate || undefined,
-        account_group_name: selectedGroup !== 'all' ? selectedGroup : undefined,
-        party_name: selectedParty !== 'all' ? selectedParty : undefined,
-        account_city: selectedCity !== 'all' ? selectedCity : undefined,
-        search: appliedSearch || undefined,
-      });
+      const rows = await fetchSilverBullionExport(buildExportFilterParams());
 
       if (!rows || rows.length === 0) {
         Swal.fire({ icon: 'info', title: 'No Data', text: 'No Silver Bullion records found to export.' });
@@ -516,12 +508,30 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
               />
             </div>
 
+            {/* Prev / Next Date Buttons matching JWERP */}
+            <div className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => shiftDate('prev')}
+                className="px-2 py-0.5 rounded border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-[#151922] hover:bg-slate-100 dark:hover:bg-white/10 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftDate('next')}
+                className="px-2 py-0.5 rounded border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-[#151922] hover:bg-slate-100 dark:hover:bg-white/10 text-[10px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+
             {/* Summary Dropdown */}
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Summary</span>
               <select
                 value={summaryType}
-                onChange={(e) => setSummaryType(e.target.value)}
+                onChange={(e) => { setSummaryType(e.target.value); setCurrentPage(1); }}
                 className="text-xs p-1.5 rounded-lg border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-[#151922] font-semibold"
               >
                 <option value="NA">NA</option>
@@ -611,14 +621,7 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
               <span>WhatsApp</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleAddClick}
-              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-xs hover:brightness-105 transition shadow-sm flex items-center gap-1.5 cursor-pointer ml-1"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Bullion</span>
-            </button>
+
           </div>
         </div>
 
@@ -905,14 +908,6 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleEditClick(r.id)}
-                              className="p-1 hover:text-blue-500 transition cursor-pointer"
-                              title="Edit Entry"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
                               onClick={() => handleDelete(r.id, r.party_name)}
                               className="p-1 hover:text-rose-500 transition cursor-pointer"
                               title="Delete Entry"
@@ -1123,7 +1118,6 @@ export const SilverBullionListPage: React.FC<SilverBullionListPageProps> = ({
         <SilverBullionDetailModal
           item={viewingItem}
           onClose={() => setViewingItem(null)}
-          onEdit={(id) => handleEditClick(id)}
         />
       )}
     </div>

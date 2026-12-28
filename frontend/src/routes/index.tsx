@@ -3,6 +3,7 @@
  * Declarative route constants for clean navigation.
  */
 
+
 export const ROUTES = {
   HOME: '/',
   DASHBOARD: '/dashboard',

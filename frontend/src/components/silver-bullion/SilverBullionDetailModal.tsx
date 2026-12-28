@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, X, Edit2, Scale, DollarSign, Calendar, FileText, UserCheck, Shield } from 'lucide-react';
+import { Eye, X, Scale, DollarSign, Calendar, FileText, UserCheck, Shield } from 'lucide-react';
 import { SilverBullionRecord } from '../../types';
 
 interface SilverBullionDetailModalProps {
@@ -167,19 +167,6 @@ export const SilverBullionDetailModal: React.FC<SilverBullionDetailModalProps> =
           >
             Close
           </button>
-          {onEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEdit(item.id);
-              }}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Edit2 className="w-3.5 h-3.5" />
-              <span>Edit Record</span>
-            </button>
-          )}
         </div>
       </div>
     </div>
