@@ -77,7 +77,7 @@ export const StockListPage: React.FC<StockListPageProps> = ({
   const [itemWiseActive, setItemWiseActive] = useState<boolean>(false);
   const [showAllRecords, setShowAllRecords] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<string>('id');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
@@ -189,7 +189,7 @@ export const StockListPage: React.FC<StockListPageProps> = ({
     setItemWiseActive(false);
     setShowAllRecords(false);
     setSortBy('id');
-    setSortOrder('asc');
+    setSortOrder('desc');
     setCurrentPage(1);
   };
 

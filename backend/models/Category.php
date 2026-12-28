@@ -73,7 +73,7 @@ class Category {
         ];
         $sortBy = $filters['sort_by'] ?? 'id';
         $orderCol = $allowedSortCols[$sortBy] ?? 'c.id';
-        $sortOrder = strtoupper($filters['sort_order'] ?? 'ASC') === 'DESC' ? 'DESC' : 'ASC';
+        $sortOrder = strtoupper($filters['sort_order'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
 
         // Fetch records with subquery item count
         $offset = max(0, ($page - 1) * $limit);

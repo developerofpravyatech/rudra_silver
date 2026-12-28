@@ -32,6 +32,8 @@ class Ledger {
         }
 
         $allowedSorts = [
+            'id' => 'l.id',
+            'created_at' => 'l.created_at',
             'ledger_name' => 'l.ledger_name',
             'ledger_code' => 'l.ledger_code',
             'city' => 'l.city',
@@ -40,8 +42,8 @@ class Ledger {
             'opening_balance' => 'l.opening_balance',
             'status' => 'l.status',
         ];
-        $sortBy = $allowedSorts[$filters['sort_by'] ?? 'ledger_name'] ?? 'l.ledger_name';
-        $sortDir = strtoupper($filters['sort_dir'] ?? 'ASC') === 'DESC' ? 'DESC' : 'ASC';
+        $sortBy = $allowedSorts[$filters['sort_by'] ?? 'created_at'] ?? 'l.created_at';
+        $sortDir = strtoupper($filters['sort_dir'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
 
         $page = max(1, (int)($filters['page'] ?? 1));
         $limit = max(1, min(200, (int)($filters['limit'] ?? 20)));
@@ -57,7 +59,7 @@ class Ledger {
             FROM ledgers l
             LEFT JOIN account_groups ag ON ag.id = l.group_id
             WHERE $whereStr
-            ORDER BY $sortBy $sortDir, l.id ASC
+            ORDER BY $sortBy $sortDir, l.id DESC
             LIMIT :limit OFFSET :offset
         ");
         foreach ($params as $k => $v) $stmt->bindValue(':' . $k, $v);

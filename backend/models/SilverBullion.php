@@ -84,146 +84,57 @@ class SilverBullion {
         }
 
         if (isset($filters['bhav']) && $filters['bhav'] !== '' && $filters['bhav'] !== null && $filters['bhav'] !== false && $filters['bhav'] !== 'all') {
-            $where[] = 'b.bhav = :f_bhav';
-            $params['f_bhav'] = (int)$filters['bhav'];
+            if ((int)$filters['bhav'] === 1) {
+                $where[] = 'b.bhav = 1';
+            }
         }
 
         if (isset($filters['wo_sale']) && $filters['wo_sale'] !== '' && $filters['wo_sale'] !== null && $filters['wo_sale'] !== false && $filters['wo_sale'] !== 'all') {
-            $where[] = 'b.wo_sale = :f_wosale';
-            $params['f_wosale'] = (int)$filters['wo_sale'];
-        }
-
-        if (isset($filters['including_labour']) && $filters['including_labour'] !== '' && $filters['including_labour'] !== null && $filters['including_labour'] !== false && $filters['including_labour'] !== 'all') {
-            $where[] = 'b.including_labour = :f_incl_labour';
-            $params['f_incl_labour'] = (int)$filters['including_labour'];
+            if ((int)$filters['wo_sale'] === 1) {
+                $where[] = 'b.wo_sale = 0';
+            }
         }
 
         if (isset($filters['exclude_rate_book']) && $filters['exclude_rate_book'] !== '' && $filters['exclude_rate_book'] !== null && $filters['exclude_rate_book'] !== false && $filters['exclude_rate_book'] !== 'all') {
-            $where[] = 'b.exclude_rate_book = :f_excl_rate_book';
-            $params['f_excl_rate_book'] = (int)$filters['exclude_rate_book'];
+            if ((int)$filters['exclude_rate_book'] === 1) {
+                $where[] = 'b.exclude_rate_book = 0';
+            }
         }
 
         return [implode(' AND ', $where), $params];
     }
 
-    public static function paginate(
-        array $filters = [],
-        string $sortBy = 'transaction_date',
-        string $sortOrder = 'desc',
-        int $page = 1,
-        int $limit = 20
-    ): array {
-        $db = Database::getConnection();
-        [$whereSql, $params] = self::buildWhere($filters);
+    /**
+     * Fetch combined Silver Bullion entries from manual `silver_bullion` rows
+     * plus live Silver `vouchers` (`voucher_items` & `voucher_adjustments`).
+     */
+    private static function fetchCombinedEntries(PDO $db, array $filters): array {
+        $includeLabour = !empty($filters['including_labour']) && (int)$filters['including_labour'] === 1;
+        $woSale = !empty($filters['wo_sale']) && (int)$filters['wo_sale'] === 1;
+        $onlyBhav = !empty($filters['bhav']) && (int)$filters['bhav'] === 1;
+        $exclRateBook = !empty($filters['exclude_rate_book']) && (int)$filters['exclude_rate_book'] === 1;
 
-        // Calculate totals across ALL filtered rows for current date range / filters
-        $sumSql = "SELECT 
-                    COUNT(*) as total_count,
-                    COALESCE(SUM(b.fine_cr), 0) as total_cr_fine,
-                    COALESCE(SUM(b.amount_cr), 0) as total_cr_amount,
-                    COALESCE(SUM(b.fine_dr), 0) as total_dr_fine,
-                    COALESCE(SUM(b.amount_dr), 0) as total_dr_amount
-                   FROM silver_bullion b
-                   WHERE {$whereSql}";
-
-        $sumStmt = $db->prepare($sumSql);
-        $sumStmt->execute($params);
-        $totalsRow = $sumStmt->fetch(PDO::FETCH_ASSOC);
-
-        $totalRecords = (int)($totalsRow['total_count'] ?? 0);
-        $totalCrFine = (float)($totalsRow['total_cr_fine'] ?? 0);
-        $totalCrAmount = (float)($totalsRow['total_cr_amount'] ?? 0);
-        $totalDrFine = (float)($totalsRow['total_dr_fine'] ?? 0);
-        $totalDrAmount = (float)($totalsRow['total_dr_amount'] ?? 0);
-
-        $avgCrRate = $totalCrFine > 0 ? round($totalCrAmount / $totalCrFine, 2) : 0.0;
-        $avgDrRate = $totalDrFine > 0 ? round($totalDrAmount / $totalDrFine, 2) : 0.0;
-
-        // Calculate Opening Balance prior to `from_date`
-        $openingFine = 0.0;
-        $openingAmount = 0.0;
-        $openingRate = 0.0;
-
-        if (!empty($filters['from_date'])) {
-            $openSql = "SELECT 
-                        COALESCE(SUM(b.fine_cr), 0) - COALESCE(SUM(b.fine_dr), 0) as open_fine,
-                        COALESCE(SUM(b.amount_cr), 0) - COALESCE(SUM(b.amount_dr), 0) as open_amount
-                        FROM silver_bullion b
-                        WHERE (b.date_cr < :open_from1 OR (b.date_cr IS NULL AND b.date_dr < :open_from2))";
-            $openStmt = $db->prepare($openSql);
-            $openStmt->execute([
-                'open_from1' => $filters['from_date'],
-                'open_from2' => $filters['from_date'],
-            ]);
-            $openRow = $openStmt->fetch(PDO::FETCH_ASSOC);
-
-            if ($openRow) {
-                $openingFine = (float)$openRow['open_fine'];
-                $openingAmount = (float)$openRow['open_amount'];
-            }
-        }
-
-        if ($openingFine != 0.0) {
-            $openingRate = round(abs($openingAmount / $openingFine), 2);
-        }
-
-        // Summary calculations
-        $dayDiffFine = $totalCrFine - $totalDrFine;
-        $dayDiffAmount = $totalCrAmount - $totalDrAmount;
-        $dayDiffRate = $dayDiffFine != 0 ? round(abs($dayDiffAmount / $dayDiffFine), 2) : 0.0;
-
-        $avgRateDiff = round($avgCrRate - $avgDrRate, 2);
-        $avgRateAmountLG = round($avgRateDiff * $dayDiffFine, 2);
-
-        $closingFine = $openingFine + $dayDiffFine;
-        $closingAmount = $openingAmount + $dayDiffAmount;
-        $closingRate = $closingFine != 0 ? round(abs($closingAmount / $closingFine), 2) : 0.0;
-
-        // Determine sorting column
-        $sortColumn = self::$sortableColumns[$sortBy] ?? 'b.id';
-        $sortDir = strtolower($sortOrder) === 'asc' ? 'ASC' : 'DESC';
-
-        // Pagination offsets
-        $offset = ($page - 1) * $limit;
-
-        $listSql = "SELECT b.*
-                    FROM silver_bullion b
-                    WHERE {$whereSql}
-                    ORDER BY {$sortColumn} {$sortDir}, b.id DESC
-                    LIMIT :lim OFFSET :off";
-
-        $listStmt = $db->prepare($listSql);
-        foreach ($params as $k => $v) {
-            $listStmt->bindValue(":{$k}", $v);
-        }
-        $listStmt->bindValue(':lim', $limit, PDO::PARAM_INT);
-        $listStmt->bindValue(':off', $offset, PDO::PARAM_INT);
-        $listStmt->execute();
-
-        $rows = $listStmt->fetchAll(PDO::FETCH_ASSOC);
-
-        // Map database columns to model records
-        $items = array_map(function ($row) {
+        // 1. Manual silver_bullion entries
+        $manualRows = $db->query("SELECT b.* FROM silver_bullion b")->fetchAll(PDO::FETCH_ASSOC);
+        $all = [];
+        foreach ($manualRows as $row) {
             $fineCr = (float)($row['fine_cr'] ?? 0);
             $pRateCr = (float)($row['p_rate_cr'] ?? 0);
             $amountCr = (float)($row['amount_cr'] ?? 0);
             $fineDr = (float)($row['fine_dr'] ?? 0);
             $sRateDr = (float)($row['s_rate_dr'] ?? 0);
             $amountDr = (float)($row['amount_dr'] ?? 0);
-
             $dateCr = $row['date_cr'] ?? '';
             $dateDr = $row['date_dr'] ?? '';
             $vouCr = $row['vou_no_cr'] ?? '';
             $vouDr = $row['vou_no_dr'] ?? '';
             $acNameCr = $row['ac_name_cr'] ?? '';
             $acNameDr = $row['ac_name_dr'] ?? '';
-
             $isCr = $fineCr > 0 || $amountCr > 0 || !empty($acNameCr);
-            $type = $isCr ? 'CR' : 'DR';
-
-            return [
+            $all[] = [
                 'id'                 => (int)$row['id'],
-                // Native dual-sided table columns:
+                'source'             => 'MANUAL',
+                'voucher_type'       => $isCr ? 'PURCHASE' : 'SALE',
                 'date_cr'            => $dateCr,
                 'vou_no_cr'          => $vouCr,
                 'ac_name_cr'         => $acNameCr,
@@ -236,17 +147,16 @@ class SilverBullion {
                 'fine_dr'            => $fineDr,
                 's_rate_dr'          => $sRateDr,
                 'amount_dr'          => $amountDr,
-                // Normalized generic fields for forms and views:
                 'transaction_date'   => $dateCr ?: ($dateDr ?: substr($row['created_at'] ?? '', 0, 10)),
                 'voucher_no'         => $vouCr ?: $vouDr,
-                'transaction_type'   => $type,
+                'transaction_type'   => $isCr ? 'CR' : 'DR',
                 'party_name'         => $acNameCr ?: $acNameDr,
                 'fine_weight'        => $fineCr,
                 'silver_rate'        => $pRateCr,
                 'amount'             => $amountCr,
                 'fine_weight_dr'     => $fineDr,
                 'silver_rate_dr'     => $sRateDr,
-                'amount_dr'          => $amountDr,
+                'amount_dr_val'      => $amountDr,
                 'account_group_name' => $row['account_group_name'] ?? '',
                 'account_city'       => $row['account_city'] ?? '',
                 'user_name'          => $row['user_name'] ?? 'Admin',
@@ -260,38 +170,350 @@ class SilverBullion {
                 'created_at'         => $row['created_at'] ?? '',
                 'updated_at'         => $row['updated_at'] ?? ($row['created_at'] ?? ''),
             ];
-        }, $rows);
+        }
 
-        $totalPages = $limit > 0 ? (int)ceil($totalRecords / $limit) : 1;
+        // 2. Live Silver voucher_items (PURCHASE / SALE / METAL_RECEIPT / METAL_PAYMENT / Return)
+        $viSql = "
+            SELECT vi.id, vi.voucher_id, vi.entry_kind, vi.item_type, vi.metal_type,
+                   vi.fine_weight, vi.metal_rate_per_gram, vi.metal_amount, vi.labour_amount,
+                   vi.other_amount, vi.total_item_amount, vi.remarks,
+                   v.voucher_type, v.voucher_no, v.series, v.voucher_date, v.narration, v.created_at,
+                   COALESCE(pl.ledger_name, a.name, v.narration, 'Cash') AS party_name,
+                   COALESCE(ag.name, '') AS account_group_name,
+                   COALESCE(pl.city, a.city, '') AS account_city,
+                   COALESCE(u.name, 'Admin') AS user_name
+            FROM voucher_items vi
+            JOIN vouchers v ON v.id = vi.voucher_id
+            LEFT JOIN accounts a ON a.id = v.account_id
+            LEFT JOIN voucher_entries ve_p ON ve_p.id = (
+                SELECT ve2.id FROM voucher_entries ve2
+                JOIN ledgers l2 ON l2.id = ve2.ledger_id
+                LEFT JOIN account_groups ag2 ON ag2.id = l2.group_id
+                WHERE ve2.voucher_id = v.id
+                  AND COALESCE(ag2.name, '') NOT REGEXP 'Purchase|Sales'
+                ORDER BY ve2.id ASC LIMIT 1
+            )
+            LEFT JOIN ledgers pl ON pl.id = ve_p.ledger_id
+            LEFT JOIN account_groups ag ON ag.id = COALESCE(a.group_id, pl.group_id)
+            LEFT JOIN users u ON u.id = v.created_by
+            WHERE v.deleted_at IS NULL
+              AND COALESCE(v.status, 'ACTIVE') != 'CANCELLED'
+              AND v.voucher_type IN ('PURCHASE', 'SALE')
+              AND UPPER(COALESCE(vi.metal_type, 'SILVER')) != 'GOLD'
+              AND (vi.fine_weight != 0 OR vi.total_item_amount != 0 OR vi.metal_amount != 0)
+        ";
+        foreach ($db->query($viSql)->fetchAll(PDO::FETCH_ASSOC) as $vr) {
+            $fine = abs((float)$vr['fine_weight']);
+            $metalAmt = (float)$vr['metal_amount'];
+            $totalAmt = (float)$vr['total_item_amount'];
+            $amt = $includeLabour ? $totalAmt : ($metalAmt > 0 ? $metalAmt : max(0.0, $totalAmt - (float)$vr['labour_amount'] - (float)$vr['other_amount']));
+            if ($fine == 0.0 && $amt == 0.0) continue;
+
+            $rate = $fine > 0 ? round($amt / $fine, 2) : (float)$vr['metal_rate_per_gram'];
+            $vNo = (!empty($vr['series']) ? $vr['series'] . '-' : '') . $vr['voucher_no'];
+            $vType = strtoupper($vr['voucher_type']);
+            $ek = strtoupper($vr['entry_kind'] ?? 'ITEM');
+            $itType = strtoupper($vr['item_type'] ?? '');
+
+            $isCr = ($vType === 'PURCHASE' && $itType !== 'R' && $ek !== 'METAL_PAYMENT')
+                 || ($vType === 'SALE' && ($itType === 'R' || $ek === 'METAL_RECEIPT'));
+
+            $all[] = [
+                'id'                 => 1000000 + (int)$vr['id'],
+                'source'             => 'VOUCHER_ITEM',
+                'voucher_type'       => $vType,
+                'date_cr'            => $isCr ? $vr['voucher_date'] : '',
+                'vou_no_cr'          => $isCr ? $vNo : '',
+                'ac_name_cr'         => $isCr ? $vr['party_name'] : '',
+                'fine_cr'            => $isCr ? $fine : 0.0,
+                'p_rate_cr'          => $isCr ? $rate : 0.0,
+                'amount_cr'          => $isCr ? round($amt, 2) : 0.0,
+                'date_dr'            => !$isCr ? $vr['voucher_date'] : '',
+                'vou_no_dr'          => !$isCr ? $vNo : '',
+                'ac_name_dr'         => !$isCr ? $vr['party_name'] : '',
+                'fine_dr'            => !$isCr ? $fine : 0.0,
+                's_rate_dr'          => !$isCr ? $rate : 0.0,
+                'amount_dr'          => !$isCr ? round($amt, 2) : 0.0,
+                'transaction_date'   => $vr['voucher_date'],
+                'voucher_no'         => $vNo,
+                'transaction_type'   => $isCr ? 'CR' : 'DR',
+                'party_name'         => $vr['party_name'],
+                'fine_weight'        => $isCr ? $fine : 0.0,
+                'silver_rate'        => $isCr ? $rate : 0.0,
+                'amount'             => $isCr ? round($amt, 2) : 0.0,
+                'fine_weight_dr'     => !$isCr ? $fine : 0.0,
+                'silver_rate_dr'     => !$isCr ? $rate : 0.0,
+                'account_group_name' => $vr['account_group_name'],
+                'account_city'       => $vr['account_city'],
+                'user_name'          => $vr['user_name'],
+                'salesman_name'      => '',
+                'agent_name'         => '',
+                'bhav'               => 0,
+                'wo_sale'            => $vType === 'SALE' ? 1 : 0,
+                'including_labour'   => $includeLabour ? 1 : 0,
+                'exclude_rate_book'  => 0,
+                'remarks'            => $vr['remarks'] ?: ($vr['narration'] ?? ''),
+                'created_at'         => $vr['created_at'] ?? '',
+                'updated_at'         => $vr['created_at'] ?? '',
+            ];
+        }
+
+        // 3. Live Silver Bhav & Silver Adjustments from voucher_adjustments
+        $vaSql = "
+            SELECT va.*, v.voucher_type, v.voucher_no, v.series, v.voucher_date, v.created_at,
+                   COALESCE(al.ledger_name, a.name, 'Cash') AS party_name,
+                   COALESCE(ag.name, '') AS account_group_name,
+                   COALESCE(al.city, a.city, '') AS account_city,
+                   COALESCE(u.name, 'Admin') AS user_name
+            FROM voucher_adjustments va
+            JOIN vouchers v ON v.id = va.voucher_id
+            LEFT JOIN ledgers al ON al.id = va.account_id
+            LEFT JOIN accounts a ON a.id = v.account_id
+            LEFT JOIN account_groups ag ON ag.id = COALESCE(al.group_id, a.group_id)
+            LEFT JOIN users u ON u.id = v.created_by
+            WHERE v.deleted_at IS NULL
+              AND COALESCE(v.status, 'ACTIVE') != 'CANCELLED'
+              AND (va.adj_category = 'SILVER_BHAV' OR (va.adj_category IN ('TRANSFER','BALANCE_ADJUST','ADJUST') AND va.silver_weight != 0))
+        ";
+        foreach ($db->query($vaSql)->fetchAll(PDO::FETCH_ASSOC) as $va) {
+            $isBhavRow = strtoupper($va['adj_category']) === 'SILVER_BHAV';
+            $fine = abs((float)($isBhavRow ? ($va['weight'] ?: $va['silver_weight']) : $va['silver_weight']));
+            $amt = abs((float)$va['amount']);
+            if ($fine == 0.0 && $amt == 0.0) continue;
+
+            $rate = $fine > 0 ? round($amt / $fine, 2) : (float)$va['rate'];
+            $vNo = (!empty($va['series']) ? $va['series'] . '-' : '') . $va['voucher_no'];
+            $side = strtoupper($va['txn_side'] ?? '');
+            $isCr = $isBhavRow ? ($side === 'PURCHASE') : ($side === 'CR');
+
+            $all[] = [
+                'id'                 => 2000000 + (int)$va['id'],
+                'source'             => 'VOUCHER_ADJ',
+                'voucher_type'       => strtoupper($va['voucher_type']),
+                'date_cr'            => $isCr ? $va['voucher_date'] : '',
+                'vou_no_cr'          => $isCr ? $vNo : '',
+                'ac_name_cr'         => $isCr ? $va['party_name'] : '',
+                'fine_cr'            => $isCr ? $fine : 0.0,
+                'p_rate_cr'          => $isCr ? $rate : 0.0,
+                'amount_cr'          => $isCr ? round($amt, 2) : 0.0,
+                'date_dr'            => !$isCr ? $va['voucher_date'] : '',
+                'vou_no_dr'          => !$isCr ? $vNo : '',
+                'ac_name_dr'         => !$isCr ? $va['party_name'] : '',
+                'fine_dr'            => !$isCr ? $fine : 0.0,
+                's_rate_dr'          => !$isCr ? $rate : 0.0,
+                'amount_dr'          => !$isCr ? round($amt, 2) : 0.0,
+                'transaction_date'   => $va['voucher_date'],
+                'voucher_no'         => $vNo,
+                'transaction_type'   => $isCr ? 'CR' : 'DR',
+                'party_name'         => $va['party_name'],
+                'fine_weight'        => $isCr ? $fine : 0.0,
+                'silver_rate'        => $isCr ? $rate : 0.0,
+                'amount'             => $isCr ? round($amt, 2) : 0.0,
+                'fine_weight_dr'     => !$isCr ? $fine : 0.0,
+                'silver_rate_dr'     => !$isCr ? $rate : 0.0,
+                'account_group_name' => $va['account_group_name'],
+                'account_city'       => $va['account_city'],
+                'user_name'          => $va['user_name'],
+                'salesman_name'      => '',
+                'agent_name'         => '',
+                'bhav'               => $isBhavRow ? 1 : 0,
+                'wo_sale'            => strtoupper($va['voucher_type']) === 'SALE' ? 1 : 0,
+                'including_labour'   => 0,
+                'exclude_rate_book'  => 0,
+                'remarks'            => $va['narration'] ?: $va['adj_category'],
+                'created_at'         => $va['created_at'] ?? '',
+                'updated_at'         => $va['created_at'] ?? '',
+            ];
+        }
+
+        // Apply non-date filters
+        $search = !empty($filters['search']) ? strtolower(trim($filters['search'])) : '';
+        $grp = (!empty($filters['account_group_name']) && !in_array(strtolower($filters['account_group_name']), ['all', ''], true)) ? trim($filters['account_group_name']) : '';
+        $party = (!empty($filters['party_name']) && !in_array(strtolower($filters['party_name']), ['all', ''], true)) ? trim($filters['party_name']) : '';
+        $city = (!empty($filters['account_city']) && !in_array(strtolower($filters['account_city']), ['all', ''], true)) ? trim($filters['account_city']) : '';
+        $user = (!empty($filters['user_name']) && !in_array(strtolower($filters['user_name']), ['all', ''], true)) ? trim($filters['user_name']) : '';
+        $sman = (!empty($filters['salesman_name']) && !in_array(strtolower($filters['salesman_name']), ['all', ''], true)) ? trim($filters['salesman_name']) : '';
+        $agent = (!empty($filters['agent_name']) && !in_array(strtolower($filters['agent_name']), ['all', ''], true)) ? trim($filters['agent_name']) : '';
+
+        return array_values(array_filter($all, function ($r) use ($search, $grp, $party, $city, $user, $sman, $agent, $woSale, $onlyBhav, $exclRateBook) {
+            if ($woSale && ((int)$r['wo_sale'] === 1 || strtoupper($r['voucher_type']) === 'SALE')) return false;
+            if ($onlyBhav && (int)$r['bhav'] !== 1) return false;
+            if ($exclRateBook && (int)$r['exclude_rate_book'] === 1) return false;
+            if ($grp !== '' && strcasecmp($r['account_group_name'], $grp) !== 0) return false;
+            if ($party !== '' && strcasecmp($r['party_name'], $party) !== 0 && strcasecmp($r['ac_name_cr'], $party) !== 0 && strcasecmp($r['ac_name_dr'], $party) !== 0) return false;
+            if ($city !== '' && strcasecmp($r['account_city'], $city) !== 0) return false;
+            if ($user !== '' && strcasecmp($r['user_name'], $user) !== 0) return false;
+            if ($sman !== '' && strcasecmp($r['salesman_name'], $sman) !== 0) return false;
+            if ($agent !== '' && strcasecmp($r['agent_name'], $agent) !== 0) return false;
+            if ($search !== '') {
+                $hay = strtolower($r['ac_name_cr'] . ' ' . $r['ac_name_dr'] . ' ' . $r['vou_no_cr'] . ' ' . $r['vou_no_dr'] . ' ' . $r['remarks']);
+                if (strpos($hay, $search) === false) return false;
+            }
+            return true;
+        }));
+    }
+
+    public static function paginate(
+        array $filters = [],
+        string $sortBy = 'transaction_date',
+        string $sortOrder = 'desc',
+        int $page = 1,
+        int $limit = 20
+    ): array {
+        $db = Database::getConnection();
+        $all = self::fetchCombinedEntries($db, $filters);
+
+        $fromDate = self::normalizeDate($filters['from_date'] ?? null);
+        $toDate = self::normalizeDate($filters['to_date'] ?? null);
+
+        $openingFine = 0.0;
+        $openingAmount = 0.0;
+        $filtered = [];
+
+        foreach ($all as $r) {
+            $d = $r['transaction_date'] ?? '';
+            if ($fromDate && $d !== '' && $d < $fromDate) {
+                $openingFine += (float)$r['fine_cr'] - (float)$r['fine_dr'];
+                $openingAmount += (float)$r['amount_cr'] - (float)$r['amount_dr'];
+                continue;
+            }
+            if ($toDate && $d !== '' && $d > $toDate) {
+                continue;
+            }
+            $filtered[] = $r;
+        }
+
+        $openingRate = $openingFine != 0.0 ? round(abs($openingAmount / $openingFine), 2) : 0.0;
+
+        $totalCrFine = 0.0;
+        $totalCrAmount = 0.0;
+        $totalDrFine = 0.0;
+        $totalDrAmount = 0.0;
+        foreach ($filtered as $r) {
+            $totalCrFine += (float)$r['fine_cr'];
+            $totalCrAmount += (float)$r['amount_cr'];
+            $totalDrFine += (float)$r['fine_dr'];
+            $totalDrAmount += (float)$r['amount_dr'];
+        }
+
+        $avgCrRate = $totalCrFine > 0 ? round($totalCrAmount / $totalCrFine, 2) : 0.0;
+        $avgDrRate = $totalDrFine > 0 ? round($totalDrAmount / $totalDrFine, 2) : 0.0;
+
+        $dayDiffFine = $totalCrFine - $totalDrFine;
+        $dayDiffAmount = $totalCrAmount - $totalDrAmount;
+        $dayDiffRate = $dayDiffFine != 0 ? round(abs($dayDiffAmount / $dayDiffFine), 2) : 0.0;
+
+        $avgRateDiff = round($avgCrRate - $avgDrRate, 2);
+        $avgRateAmountLG = round($avgRateDiff * $dayDiffFine, 2);
+
+        $closingFine = $openingFine + $dayDiffFine;
+        $closingAmount = $openingAmount + $dayDiffAmount;
+        $closingRate = $closingFine != 0 ? round(abs($closingAmount / $closingFine), 2) : 0.0;
+
+        // Optional Daily / Monthly Summary grouping
+        $summaryType = strtoupper(trim((string)($filters['summary_type'] ?? 'NA')));
+        if ($summaryType === 'DAILY' || $summaryType === 'MONTHLY') {
+            $grouped = [];
+            foreach ($filtered as $r) {
+                $d = $r['transaction_date'] ?: date('Y-m-d');
+                $key = $summaryType === 'MONTHLY' ? substr($d, 0, 7) : $d;
+                if (!isset($grouped[$key])) {
+                    $grouped[$key] = [
+                        'id'                 => count($grouped) + 1,
+                        'source'             => 'SUMMARY',
+                        'date_cr'            => $key,
+                        'vou_no_cr'          => 'SUMMARY',
+                        'ac_name_cr'         => $summaryType === 'MONTHLY' ? "Month {$key}" : "Day {$key}",
+                        'fine_cr'            => 0.0,
+                        'p_rate_cr'          => 0.0,
+                        'amount_cr'          => 0.0,
+                        'date_dr'            => $key,
+                        'vou_no_dr'          => 'SUMMARY',
+                        'ac_name_dr'         => $summaryType === 'MONTHLY' ? "Month {$key}" : "Day {$key}",
+                        'fine_dr'            => 0.0,
+                        's_rate_dr'          => 0.0,
+                        'amount_dr'          => 0.0,
+                        'transaction_date'   => $key,
+                        'voucher_no'         => 'SUMMARY',
+                        'transaction_type'   => 'CR',
+                        'party_name'         => $summaryType === 'MONTHLY' ? "Month {$key}" : "Day {$key}",
+                        'fine_weight'        => 0.0,
+                        'silver_rate'        => 0.0,
+                        'amount'             => 0.0,
+                        'fine_weight_dr'     => 0.0,
+                        'silver_rate_dr'     => 0.0,
+                        'account_group_name' => '',
+                        'account_city'       => '',
+                        'user_name'          => '',
+                        'salesman_name'      => '',
+                        'agent_name'         => '',
+                        'bhav'               => 0,
+                        'wo_sale'            => 0,
+                        'including_labour'   => 0,
+                        'exclude_rate_book'  => 0,
+                        'remarks'            => '',
+                        'created_at'         => $key,
+                        'updated_at'         => $key,
+                    ];
+                }
+                $grouped[$key]['fine_cr'] += (float)$r['fine_cr'];
+                $grouped[$key]['amount_cr'] += (float)$r['amount_cr'];
+                $grouped[$key]['fine_dr'] += (float)$r['fine_dr'];
+                $grouped[$key]['amount_dr'] += (float)$r['amount_dr'];
+                $grouped[$key]['fine_weight'] = $grouped[$key]['fine_cr'];
+                $grouped[$key]['amount'] = $grouped[$key]['amount_cr'];
+                $grouped[$key]['fine_weight_dr'] = $grouped[$key]['fine_dr'];
+            }
+            foreach ($grouped as &$g) {
+                $g['p_rate_cr'] = $g['fine_cr'] > 0 ? round($g['amount_cr'] / $g['fine_cr'], 2) : 0.0;
+                $g['s_rate_dr'] = $g['fine_dr'] > 0 ? round($g['amount_dr'] / $g['fine_dr'], 2) : 0.0;
+                $g['silver_rate'] = $g['p_rate_cr'];
+                $g['silver_rate_dr'] = $g['s_rate_dr'];
+            }
+            $filtered = array_values($grouped);
+        }
+
+        $asc = strtolower($sortOrder) === 'asc';
+        usort($filtered, function ($a, $b) use ($sortBy, $asc) {
+            $va = $a[$sortBy] ?? $a['transaction_date'] ?? '';
+            $vb = $b[$sortBy] ?? $b['transaction_date'] ?? '';
+            $cmp = is_numeric($va) && is_numeric($vb) ? ($va <=> $vb) : strcmp((string)$va, (string)$vb);
+            return $asc ? $cmp : -$cmp;
+        });
+
+        $totalRecords = count($filtered);
+        $totalPages = $limit > 0 ? max(1, (int)ceil($totalRecords / $limit)) : 1;
+        $offset = max(0, ($page - 1) * $limit);
+        $items = array_slice($filtered, $offset, $limit);
 
         return [
             'items'           => $items,
             'total'           => $totalRecords,
             'page'            => $page,
             'limit'           => $limit,
-            'total_pages'     => max(1, $totalPages),
+            'total_pages'     => $totalPages,
             'totals'          => [
-                'total_cr_fine'   => $totalCrFine,
-                'total_cr_amount' => $totalCrAmount,
+                'total_cr_fine'   => round($totalCrFine, 3),
+                'total_cr_amount' => round($totalCrAmount, 2),
                 'avg_cr_rate'     => $avgCrRate,
-                'total_dr_fine'   => $totalDrFine,
-                'total_dr_amount' => $totalDrAmount,
+                'total_dr_fine'   => round($totalDrFine, 3),
+                'total_dr_amount' => round($totalDrAmount, 2),
                 'avg_dr_rate'     => $avgDrRate,
             ],
             'opening_balance' => [
-                'fine'   => $openingFine,
-                'amount' => $openingAmount,
+                'fine'   => round($openingFine, 3),
+                'amount' => round($openingAmount, 2),
                 'rate'   => $openingRate,
                 'val4'   => 0,
             ],
             'summary'         => [
-                'day_difference_fine'   => $dayDiffFine,
+                'day_difference_fine'   => round($dayDiffFine, 3),
                 'day_difference_rate'   => $dayDiffRate,
-                'day_difference_amount' => $dayDiffAmount,
+                'day_difference_amount' => round($dayDiffAmount, 2),
                 'avg_rate_lg_rate'      => $avgRateDiff,
                 'avg_rate_lg_amount'    => $avgRateAmountLG,
-                'closing_fine'          => $closingFine,
-                'closing_amount'        => $closingAmount,
+                'closing_fine'          => round($closingFine, 3),
+                'closing_amount'        => round($closingAmount, 2),
                 'closing_rate'          => $closingRate,
                 'closing_val4'          => 0,
             ],

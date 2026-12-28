@@ -650,8 +650,9 @@ class AccountingVoucherController {
             if ($accId <= 0 && $hasEntries) {
                 [$accId, $secAccId] = self::resolveAccountsFromEntries($data['entries'], $db);
             }
-            if ($accId <= 0) {
-                $accId = (int)($db->query("SELECT id FROM accounts ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
+            $accId = self::ensureValidAccountId($db, $accId, $hasEntries ? $data['entries'] : []);
+            if ($secAccId !== null && !self::accountExists($db, $secAccId)) {
+                $secAccId = null;
             }
 
             $vStmt = $db->prepare("
@@ -699,6 +700,7 @@ class AccountingVoucherController {
                 if (!in_array($voucherType, ['PURCHASE','SALE']) || empty($data['payment_entries'])) {
                     self::assertNoSameAccountBothSides($normalized);
                 }
+                self::appendAdjustmentAndFinalCashEntries($normalized, $data, $voucherType);
                 self::applyPartyFine($normalized, $data, $voucherType);
                 AccountingEngine::post($voucherId, $voucherType, $vDate, $normalized, $data['narration'] ?? '');
             } else {
@@ -708,12 +710,14 @@ class AccountingVoucherController {
                     if (empty($entries)) {
                         throw new \Exception("Unable to build balanced accounting entries for {$voucherType}.");
                     }
+                    self::appendAdjustmentAndFinalCashEntries($entries, $data, $voucherType);
                     self::applyPartyFine($entries, $data, $voucherType);
                     AccountingEngine::post($voucherId, $voucherType, $vDate, $entries, $data['narration'] ?? '');
-                } elseif ($voucherType !== 'PURCHASE') {
+                } elseif (!in_array($voucherType, ['PURCHASE', 'SALE'], true)) {
                     throw new \Exception("Unable to build balanced accounting entries for {$voucherType}.");
                 } else {
                     $entries = [];
+                    self::appendAdjustmentAndFinalCashEntries($entries, $data, $voucherType);
                     self::applyPartyFine($entries, $data, $voucherType);
                     if (!empty($entries)) {
                         AccountingEngine::post($voucherId, $voucherType, $vDate, $entries, $data['narration'] ?? '');
@@ -887,6 +891,10 @@ class AccountingVoucherController {
                 if ($resolvedAcc > 0) $accId = $resolvedAcc;
                 if ($resolvedSec !== null) $secAccId = $resolvedSec;
             }
+            $accId = self::ensureValidAccountId($db, $accId, $hasEntries ? $data['entries'] : []);
+            if ($secAccId !== null && !self::accountExists($db, $secAccId)) {
+                $secAccId = null;
+            }
 
             $amount = (float)($data['amount'] ?? $data['net_amount'] ?? $v['net_amount']);
             if ($hasEntries && !isset($data['amount']) && !isset($data['net_amount'])) {
@@ -935,10 +943,12 @@ class AccountingVoucherController {
                 if (!in_array($voucherType, ['PURCHASE','SALE']) || empty($data['payment_entries'])) {
                     self::assertNoSameAccountBothSides($normalized);
                 }
+                self::appendAdjustmentAndFinalCashEntries($normalized, $data, $voucherType);
                 self::applyPartyFine($normalized, $data, $voucherType);
                 AccountingEngine::post($id, $voucherType, $vDate, $normalized, $data['narration'] ?? '');
             } else {
                 $entries = self::buildAutoEntries($voucherType, array_merge($data, ['account_id' => $accId, 'amount' => $amount]), $db);
+                self::appendAdjustmentAndFinalCashEntries($entries, $data, $voucherType);
                 self::applyPartyFine($entries, $data, $voucherType);
                 if (!empty($entries)) {
                     AccountingEngine::post($id, $voucherType, $vDate, $entries, $data['narration'] ?? '');
@@ -1156,6 +1166,61 @@ class AccountingVoucherController {
      * Attach the current voucher's signed fine-metal effect (gold/silver) to the party posting.
      * Purchase reduces the party metal balance, so the frontend sends negative values.
      */
+    private static function accountExists(PDO $db, int $id): bool {
+        if ($id <= 0) return false;
+        $st = $db->prepare("SELECT 1 FROM accounts WHERE id = :id LIMIT 1");
+        $st->execute(['id' => $id]);
+        return (bool)$st->fetchColumn();
+    }
+
+    private static function ensureValidAccountId(PDO $db, int $accId, array $entries = []): int {
+        if (self::accountExists($db, $accId)) return $accId;
+        if ($accId > 0) {
+            $st = $db->prepare("SELECT account_ref_id FROM ledgers WHERE id = :id LIMIT 1");
+            $st->execute(['id' => $accId]);
+            $refId = (int)$st->fetchColumn();
+            if (self::accountExists($db, $refId)) return $refId;
+        }
+        if (!empty($entries)) {
+            [$resolvedAcc] = self::resolveAccountsFromEntries($entries, $db);
+            if (self::accountExists($db, $resolvedAcc)) return $resolvedAcc;
+        }
+        return (int)($db->query("SELECT id FROM accounts ORDER BY id ASC LIMIT 1")->fetchColumn() ?: 1);
+    }
+
+    private static function appendAdjustmentAndFinalCashEntries(array &$entries, array $data, string $voucherType): void {
+        if (!in_array($voucherType, ['PURCHASE', 'SALE'], true)) return;
+        $partyLedgerId = (int)($data['supplier_ledger_id'] ?? 0);
+        if ($partyLedgerId <= 0) return;
+
+        $finalCashPaid = round((float)($data['final_cash_paid'] ?? 0), 2);
+        $finalAccId = (int)($data['final_account_id'] ?? 0);
+        if ($finalCashPaid > 0 && $finalAccId > 0 && $finalAccId !== $partyLedgerId) {
+            $isSale = $voucherType === 'SALE';
+            $narr = 'Final Amount Cash Adjustment';
+            $entries[] = ['ledger_id' => $isSale ? $finalAccId : $partyLedgerId, 'debit' => $finalCashPaid, 'credit' => 0, 'narration' => $narr];
+            $entries[] = ['ledger_id' => $isSale ? $partyLedgerId : $finalAccId, 'debit' => 0, 'credit' => $finalCashPaid, 'narration' => $narr];
+        }
+
+        foreach (($data['adjustments'] ?? []) as $a) {
+            $cat = strtoupper(trim((string)($a['adj_category'] ?? '')));
+            if (!in_array($cat, ['TRANSFER', 'BALANCE_ADJUST', 'ADJUST', 'COMMISSION'], true)) continue;
+            $accId = (int)($a['account_id'] ?? 0);
+            $amt = round((float)($a['amount'] ?? 0), 2);
+            if ($accId <= 0 || $amt <= 0 || $accId === $partyLedgerId) continue;
+
+            $side = strtoupper(trim((string)($a['txn_side'] ?? 'DR')));
+            $narr = trim((string)($a['narration'] ?? '')) ?: $cat;
+            if ($side === 'CR') {
+                $entries[] = ['ledger_id' => $partyLedgerId, 'debit' => $amt, 'credit' => 0, 'narration' => $narr];
+                $entries[] = ['ledger_id' => $accId, 'debit' => 0, 'credit' => $amt, 'narration' => $narr];
+            } else {
+                $entries[] = ['ledger_id' => $accId, 'debit' => $amt, 'credit' => 0, 'narration' => $narr];
+                $entries[] = ['ledger_id' => $partyLedgerId, 'debit' => 0, 'credit' => $amt, 'narration' => $narr];
+            }
+        }
+    }
+
     private static function applyPartyFine(array &$entries, array $data, string $voucherType): void {
         if (!in_array($voucherType, ['PURCHASE','SALE'])) return;
         $supplierLedgerId = (int)($data['supplier_ledger_id'] ?? 0);
@@ -1485,10 +1550,11 @@ class AccountingVoucherController {
      * Requires db/migrate_purchase_final_gold_fine.sql.
      */
     private static function saveFinalWeights(PDO $db, int $voucherId, array $data): void {
-        if (!array_key_exists('final_gold', $data) && !array_key_exists('final_fine', $data)) return;
+        if (!array_key_exists('final_gold', $data) && !array_key_exists('final_fine', $data) && !array_key_exists('final_cash_paid', $data)) return;
 
         $gold = round((float)($data['final_gold'] ?? 0), 3);
         $fine = round((float)($data['final_fine'] ?? 0), 3);
+        $cashPaid = round((float)($data['final_cash_paid'] ?? 0), 2);
 
         if (!$db->query("SHOW COLUMNS FROM vouchers LIKE 'final_fine'")->fetch()) {
             // Keep ordinary saves working before the migration, but never drop entered values silently.
@@ -1496,8 +1562,14 @@ class AccountingVoucherController {
             throw new \Exception('Run db/migrate_purchase_final_gold_fine.sql to save Gold and Fine.');
         }
 
-        $db->prepare("UPDATE vouchers SET final_gold = :gold, final_fine = :fine WHERE id = :id")
-           ->execute(['gold' => $gold, 'fine' => $fine, 'id' => $voucherId]);
+        $hasCashCol = (bool)$db->query("SHOW COLUMNS FROM vouchers LIKE 'final_cash_paid'")->fetch();
+        if ($hasCashCol) {
+            $db->prepare("UPDATE vouchers SET final_gold = :gold, final_fine = :fine, final_cash_paid = :cash WHERE id = :id")
+               ->execute(['gold' => $gold, 'fine' => $fine, 'cash' => $cashPaid, 'id' => $voucherId]);
+        } else {
+            $db->prepare("UPDATE vouchers SET final_gold = :gold, final_fine = :fine WHERE id = :id")
+               ->execute(['gold' => $gold, 'fine' => $fine, 'id' => $voucherId]);
+        }
     }
 
     private static function savePaymentEntries(PDO $db, int $voucherId, float $netAmount, array $payments, bool $isSale = false): void {

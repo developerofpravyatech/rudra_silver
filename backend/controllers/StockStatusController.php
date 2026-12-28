@@ -28,7 +28,7 @@ class StockStatusController {
             $itemWiseFilter = $_GET['item_wise_filter'] ?? null;
             $allRecords = $_GET['all_records'] ?? null;
             $sortBy = $_GET['sort_by'] ?? 'id';
-            $sortOrder = $_GET['sort_order'] ?? 'asc';
+            $sortOrder = $_GET['sort_order'] ?? 'desc';
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = isset($_GET['all_records']) && $_GET['all_records'] === '1'
                 ? 5000

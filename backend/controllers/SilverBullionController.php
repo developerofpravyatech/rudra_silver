@@ -23,6 +23,7 @@ class SilverBullionController {
                 'wo_sale'            => isset($_GET['wo_sale']) && $_GET['wo_sale'] !== '' ? $_GET['wo_sale'] : null,
                 'including_labour'   => isset($_GET['including_labour']) && $_GET['including_labour'] !== '' ? $_GET['including_labour'] : null,
                 'exclude_rate_book'  => isset($_GET['exclude_rate_book']) && $_GET['exclude_rate_book'] !== '' ? $_GET['exclude_rate_book'] : null,
+                'summary_type'       => $_GET['summary_type'] ?? 'NA',
             ];
 
             $sortBy = $_GET['sort_by'] ?? 'transaction_date';
@@ -142,6 +143,11 @@ class SilverBullionController {
                 'user_name'          => $_GET['user_name'] ?? null,
                 'salesman_name'      => $_GET['salesman_name'] ?? null,
                 'agent_name'         => $_GET['agent_name'] ?? null,
+                'bhav'               => isset($_GET['bhav']) && $_GET['bhav'] !== '' ? $_GET['bhav'] : null,
+                'wo_sale'            => isset($_GET['wo_sale']) && $_GET['wo_sale'] !== '' ? $_GET['wo_sale'] : null,
+                'including_labour'   => isset($_GET['including_labour']) && $_GET['including_labour'] !== '' ? $_GET['including_labour'] : null,
+                'exclude_rate_book'  => isset($_GET['exclude_rate_book']) && $_GET['exclude_rate_book'] !== '' ? $_GET['exclude_rate_book'] : null,
+                'summary_type'       => $_GET['summary_type'] ?? 'NA',
             ];
 
             $res = SilverBullion::paginate($filters, 'transaction_date', 'asc', 1, 5000);

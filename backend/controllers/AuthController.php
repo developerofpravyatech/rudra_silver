@@ -79,38 +79,27 @@ class AuthController {
     }
 
     /**
-     * User Login (Email or Mobile + Password)
+     * User Login (Email + Password)
      */
     public static function login(): void {
         $body = Validator::getJsonBody();
-        $credential = trim($body['email'] ?? $body['mobile'] ?? '');
-        $password   = $body['password'] ?? '';
+        $email    = trim($body['email'] ?? $body['mobile'] ?? '');
+        $password = $body['password'] ?? '';
 
-        if (empty($credential)) {
-            Response::error('Email address or mobile number is required', 400);
+        if (empty($email)) {
+            Response::error('Email address is required', 400);
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Please enter a valid email address', 400);
         }
         if (empty($password)) {
             Response::error('Password is required', 400);
         }
 
-        $user = null;
-        if (strpos($credential, '@') !== false) {
-            if (!filter_var($credential, FILTER_VALIDATE_EMAIL)) {
-                Response::error('Please enter a valid email address', 400);
-            }
-            $user = User::findByEmail($credential);
-        } else {
-            $cleanMobile = Validator::cleanMobileNumber($credential);
-            if (!empty($cleanMobile)) {
-                $user = User::findByMobile($cleanMobile);
-            }
-            if (!$user) {
-                $user = User::findByEmail($credential);
-            }
-        }
+        $user = User::findByEmail($email);
 
         if (!$user || !password_verify($password, $user['hashed_password'])) {
-            Response::error('Invalid email/mobile number or password', 401);
+            Response::error('Invalid email or password', 401);
         }
 
         if (!(bool)$user['is_active']) {

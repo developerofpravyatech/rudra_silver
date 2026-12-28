@@ -29,7 +29,7 @@ class MetalStockController {
             ];
 
             $sortBy = $_GET['sort_by'] ?? 'id';
-            $sortOrder = $_GET['sort_order'] ?? 'asc';
+            $sortOrder = $_GET['sort_order'] ?? 'desc';
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(1, (int)($_GET['limit'] ?? 10)));
 
@@ -257,7 +257,7 @@ class MetalStockController {
             ];
 
             $sortBy = $_GET['sort_by'] ?? 'id';
-            $sortOrder = $_GET['sort_order'] ?? 'asc';
+            $sortOrder = $_GET['sort_order'] ?? 'desc';
 
             $records = MetalStock::getAllMatching($filters, $sortBy, $sortOrder);
             Response::json($records);

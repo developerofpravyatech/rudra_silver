@@ -484,7 +484,13 @@ export async function loginApi(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Login failed. Please check your credentials.');
+    if (err.detail) {
+      throw new Error(err.detail);
+    }
+    if (res.status >= 500) {
+      throw new Error(`Server error (HTTP ${res.status}). Please check Hostinger backend logs or .env/files.`);
+    }
+    throw new Error('Login failed. Please check your credentials.');
   }
   return res.json();
 }

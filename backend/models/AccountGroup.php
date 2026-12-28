@@ -33,8 +33,8 @@ class AccountGroup {
         $page = max(1, (int)($filters['page'] ?? 1));
         $limit = max(1, min(200, (int)($filters['limit'] ?? 20)));
         $offset = ($page - 1) * $limit;
-        $sort = in_array($filters['sort'] ?? '', ['name','code','nature','created_at']) ? $filters['sort'] : 'name';
-        $order = strtoupper($filters['order'] ?? 'ASC') === 'DESC' ? 'DESC' : 'ASC';
+        $sort = in_array($filters['sort'] ?? '', ['id','name','code','nature','created_at']) ? $filters['sort'] : 'created_at';
+        $order = strtoupper($filters['order'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
 
         $whereStr = implode(' AND ', $where);
 
@@ -49,7 +49,7 @@ class AccountGroup {
             FROM account_groups ag
             LEFT JOIN account_groups p ON p.id = ag.parent_id
             WHERE $whereStr
-            ORDER BY ag.$sort $order
+            ORDER BY ag.$sort $order, ag.id DESC
             LIMIT :limit OFFSET :offset
         ");
         foreach ($params as $k => $v) $stmt->bindValue(':' . $k, $v);

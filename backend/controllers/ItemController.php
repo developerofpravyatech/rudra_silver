@@ -22,7 +22,7 @@ class ItemController {
                 'stock_method' => $_GET['stock_method'] ?? null,
                 'labour_type'  => $_GET['labour_type'] ?? null,
                 'sort_by'      => $_GET['sort_by'] ?? 'id',
-                'sort_order'   => $_GET['sort_order'] ?? 'asc',
+                'sort_order'   => $_GET['sort_order'] ?? 'desc',
             ];
 
             $page = max(1, (int)($_GET['page'] ?? 1));

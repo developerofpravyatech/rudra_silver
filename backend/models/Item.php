@@ -55,7 +55,7 @@ class Item {
                 LEFT JOIN metals m ON m.id = i.metal_id
                 LEFT JOIN units u ON u.id = i.unit_id
                 WHERE {$whereSql}
-                ORDER BY i.item_name ASC
+                ORDER BY i.created_at DESC, i.id DESC
                 LIMIT :limit OFFSET :offset
             ");
             foreach ($params as $k => $v) $stmt->bindValue(':' . $k, $v);
@@ -158,7 +158,7 @@ class Item {
         ];
         $sortBy = $filters['sort_by'] ?? 'id';
         $orderCol = $allowedSortCols[$sortBy] ?? 'i.id';
-        $sortOrder = strtoupper($filters['sort_order'] ?? 'ASC') === 'DESC' ? 'DESC' : 'ASC';
+        $sortOrder = strtoupper($filters['sort_order'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
 
         // Fetch records with joins
         $offset = max(0, ($page - 1) * $limit);
@@ -179,7 +179,7 @@ class Item {
                 {$catMetalJoin}
                 LEFT JOIN purity_stamps ps ON ps.id = i.default_stamp_id
                 WHERE {$whereSql}
-                ORDER BY {$orderCol} {$sortOrder}
+                ORDER BY {$orderCol} {$sortOrder}, i.id DESC
                 LIMIT :limit OFFSET :offset";
 
         $stmt = $db->prepare($sql);

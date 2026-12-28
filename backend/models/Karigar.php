@@ -50,8 +50,8 @@ class Karigar {
 
         [$where, $params] = self::buildWhere($filters);
 
-        $sort   = self::$sortableColumns[$filters['sort_by'] ?? 'name'] ?? 'a.name';
-        $order  = strtoupper($filters['sort_order'] ?? 'ASC') === 'DESC' ? 'DESC' : 'ASC';
+        $sort   = self::$sortableColumns[$filters['sort_by'] ?? 'created_at'] ?? 'a.created_at';
+        $order  = strtoupper($filters['sort_order'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
         $limit  = max(1, min(500, (int)($filters['limit'] ?? 20)));
         $page   = max(1, (int)($filters['page']  ?? 1));
         $offset = ($page - 1) * $limit;
@@ -74,7 +74,7 @@ class Karigar {
                 FROM accounts a
                 LEFT JOIN account_groups ag ON ag.id = a.group_id
                 WHERE $whereStr
-                ORDER BY $sort $order
+                ORDER BY $sort $order, a.id DESC
                 LIMIT :lim OFFSET :off";
 
         $stmt = $pdo->prepare($sql);

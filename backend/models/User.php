@@ -61,10 +61,10 @@ class User {
     public static function create(string $name, ?string $mobile, string $hashedPassword, string $role = 'STAFF', ?string $email = null): array {
         $db = Database::getConnection();
         $cols = $db->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN);
-        if (in_array('full_name', $cols, true) && in_array('password_hash', $cols, true)) {
+        if (in_array('phone', $cols, true) && in_array('role_id', $cols, true) && in_array('password_hash', $cols, true)) {
             $baseUser = preg_replace('/[^a-z0-9._-]/i', '', strtolower($email ? explode('@', $email)[0] : $name));
             $username = ($baseUser ?: 'user') . '_' . substr(bin2hex(random_bytes(2)), 0, 4);
-            $roleId = strtoupper($role) === 'OWNER' ? 1 : 2;
+            $roleId = strtoupper($role) === 'OWNER' || strtoupper($role) === 'ADMIN' ? 1 : 2;
             $stmt = $db->prepare('
                 INSERT INTO users (username, full_name, email, phone, password_hash, role_id, company_id, branch_id, is_active, created_at, updated_at)
                 VALUES (:username, :full_name, :email, :phone, :password_hash, :role_id, 1, 1, 1, NOW(), NOW())

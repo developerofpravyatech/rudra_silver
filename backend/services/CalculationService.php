@@ -36,6 +36,9 @@ class CalculationService {
             case "FINE_WT":
                 $labourAmount = round($fineWt * $labourRate, 2);
                 break;
+            case "GM":
+                $labourAmount = round($netWt * $labourRate, 2);
+                break;
             case "PER_PIECE":
             case "PIECE":
                 $labourAmount = round($pieces * $labourRate, 2);

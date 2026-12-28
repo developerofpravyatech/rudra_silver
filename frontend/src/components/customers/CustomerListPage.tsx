@@ -48,7 +48,7 @@ export const CustomerListPage: React.FC<CustomerListPageProps> = ({
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
   // Sorting and pagination
-  const [sortBy, setSortBy] = useState<string>('Name');
+  const [sortBy, setSortBy] = useState<string>('CustomerID');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);

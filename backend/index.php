@@ -13,6 +13,39 @@ date_default_timezone_set('Asia/Kolkata');
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
+if (is_dir(__DIR__ . '/logs') && is_writable(__DIR__ . '/logs')) {
+    ini_set('error_log', __DIR__ . '/logs/php_error.log');
+}
+
+set_exception_handler(function (\Throwable $e): void {
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Access-Control-Allow-Origin: *');
+    }
+    error_log('[Uncaught Exception] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    echo json_encode([
+        'success' => false,
+        'detail'  => 'Server error: ' . $e->getMessage(),
+    ]);
+    exit;
+});
+
+register_shutdown_function(function (): void {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Access-Control-Allow-Origin: *');
+        }
+        error_log('[Fatal Error] ' . $err['message'] . ' in ' . $err['file'] . ':' . $err['line']);
+        echo json_encode([
+            'success' => false,
+            'detail'  => 'Fatal server error: ' . $err['message'] . ' (' . basename($err['file']) . ':' . $err['line'] . ')',
+        ]);
+    }
+});
 
 // Register PSR-4 Style Autoloader for Backend Namespaces (Linux case-sensitive safe)
 spl_autoload_register(function (string $class) {
